@@ -173,9 +173,11 @@ fn services() -> Services {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 fn icon() -> Option<egui::IconData> {
-    let bytes = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.gridcraft.png");
+    #[cfg(target_os = "macos")]
+    let bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/gridcraft-runtime-icon.png"));
+    #[cfg(not(target_os = "macos"))]
+    let bytes: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.gridcraft.png");
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
     Some(egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() })
 }
@@ -266,9 +268,8 @@ fn main() -> eframe::Result<()> {
     if cfg!(target_os = "macos") {
         viewport = viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);
     }
-    // macOS gets its Dock/Finder icon from GridCraft.icns in the signed app bundle.
-    // Setting the viewport icon here would override it with the temporary green PNG.
-    #[cfg(not(target_os = "macos"))]
+    // On macOS this uses the same gold-and-silver icon as GridCraft.icns in the app bundle.
+    // Without an explicit viewport icon, the running Dock app shows the framework fallback.
     if let Some(i) = icon() {
         viewport = viewport.with_icon(i);
     }

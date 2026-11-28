@@ -9,6 +9,29 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../assets/app-icon/gridcraft.ico");
     println!("cargo:rerun-if-env-changed=GRIDCRAFT_REQUIRE_WINRES");
+    // Derive the macOS runtime Dock icon from the exact .icns bundled by package.sh.
+    // This prevents Finder's gold-and-silver icon changing to the framework fallback on launch.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=../../assets/app-icon/gridcraft.icns");
+        let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/app-icon/gridcraft.icns");
+        let Some(out_dir) = std::env::var_os("OUT_DIR") else {
+            eprintln!("macOS icon generation: OUT_DIR missing");
+            std::process::exit(1);
+        };
+        let output = std::path::PathBuf::from(out_dir).join("gridcraft-runtime-icon.png");
+        let status = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "png"])
+            .arg(&source)
+            .arg("--out")
+            .arg(&output)
+            .status();
+        if !matches!(status, Ok(result) if result.success()) {
+            eprintln!("macOS icon generation failed: {} -> {}", source.display(), output.display());
+            std::process::exit(1);
+        }
+        return;
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
