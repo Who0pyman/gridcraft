@@ -16,6 +16,8 @@ mod graphics;
 mod logging;
 #[cfg(target_os = "macos")]
 mod native_menu;
+#[cfg(target_os = "macos")]
+mod excel_bridge;
 
 use gridcraft_engine::Session;
 use gridcraft_ui_egui::{Services, SheetApp};

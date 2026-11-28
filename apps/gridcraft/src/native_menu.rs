@@ -25,6 +25,9 @@ fn tree() -> Vec<(&'static str, Vec<Entry>)> {
                 ("Save", "file.save", Some("CMD+S")),
                 ("Save As…", "file.saveAs", Some("CMD+SHIFT+S")),
                 ("Open Current Workbook in Microsoft Excel…", "file.openInExcel", None),
+                ("Run VBA Macro in Microsoft Excel…", "file.runMacroInExcel", None),
+                ("Refresh External Links in Microsoft Excel…", "file.refreshLinksInExcel", None),
+                ("Inspect External Workbook Links…", "file.externalLinks", None),
                 ("Export as CSV…", "dialog:saveCopy:csv", None),
                 ("Save as Web Page…", "dialog:saveCopy:html", None),
                 ("-", "", None),
@@ -183,6 +186,8 @@ fn tree() -> Vec<(&'static str, Vec<Entry>)> {
 pub struct NativeMenu {
     _menu: Menu,
     events: Receiver<MenuEvent>,
+    automation_tx: std::sync::mpsc::Sender<Result<String,String>>,
+    automation_rx: Receiver<Result<String,String>>,
     theme_items: Vec<(&'static str, CheckMenuItem)>,
 }
 
@@ -245,10 +250,17 @@ impl NativeMenu {
             let _ = tx.send(e);
             ctx.request_repaint();
         }));
-        NativeMenu { _menu: menu, events: rx, theme_items }
+        let (automation_tx, automation_rx) = channel();
+        NativeMenu { _menu: menu, events: rx, automation_tx, automation_rx, theme_items }
     }
 
     pub fn poll(&self, app: &mut SheetApp, ctx: &egui::Context) {
+        while let Ok(result) = self.automation_rx.try_recv() {
+            match result {
+                Ok(message) => app.message = Some(("Microsoft Excel".into(), message)),
+                Err(error) => app.message = Some(("Microsoft Excel".into(), error)),
+            }
+        }
         while let Ok(ev) = self.events.try_recv() {
             let id = ev.id.as_ref().to_string();
             // Text selection belongs to the inline editor, not the worksheet clipboard/undo.
@@ -277,6 +289,52 @@ impl NativeMenu {
                 }
             }
             if select_theme(app, &id) {
+                continue;
+            }
+            if id == "file.externalLinks" {
+                match app.run("file.externalLinks", json!({})) {
+                    Ok(response) => {
+                        let links = response["links"].as_array().cloned().unwrap_or_default();
+                        let message = if links.is_empty() {
+                            "No external Excel workbook links found.".into()
+                        } else {
+                            links.iter().map(|link| {
+                                let sheets = link["sheets"].as_array()
+                                    .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                                    .unwrap_or_default();
+                                format!("Link {}: {}\\nReferenced sheets: {}", link["index"], link["target"].as_str().unwrap_or("(no path)"), sheets)
+                            }).collect::<Vec<_>>().join("\\n\\n")
+                        };
+                        app.message = Some(("External Excel Workbook Links".into(), message));
+                    }
+                    Err(e) => app.message = Some(("GridCraft".into(), e)),
+                }
+                continue;
+            }
+            if matches!(id.as_str(), "file.runMacroInExcel" | "file.refreshLinksInExcel") {
+                match app.session.active() {
+                    None => app.message = Some(("GridCraft".into(), "No workbook is open.".into())),
+                    Some(doc) if doc.is_dirty() => {
+                        app.message = Some(("GridCraft".into(), "Save or discard your changes before switching to Excel. Excel cannot see unsaved GridCraft edits.".into()));
+                    }
+                    Some(doc) => match doc.path.clone() {
+                        Some(path) => {
+                            let action = if id == "file.runMacroInExcel" {
+                                crate::excel_bridge::ExcelAction::RunMacro
+                            } else {
+                                crate::excel_bridge::ExcelAction::RefreshExternalLinks
+                            };
+                            let tx = self.automation_tx.clone();
+                            let wake = ctx.clone();
+                            std::thread::spawn(move || {
+                                let result = crate::excel_bridge::invoke(&path, action);
+                                let _ = tx.send(result);
+                                wake.request_repaint();
+                            });
+                        }
+                        None => app.message = Some(("GridCraft".into(), "Save the workbook to a file before opening it in Microsoft Excel.".into())),
+                    },
+                }
                 continue;
             }
             if id == "file.openInExcel" {
