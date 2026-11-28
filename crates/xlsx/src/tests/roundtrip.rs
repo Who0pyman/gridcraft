@@ -260,6 +260,7 @@ fn sample() -> Workbook {
         line: Color::Rgb(0x000000),
         fill_opacity: 1.0,
         text: "Hi\nthere".into(),
+        rich_runs: Vec::new(),
     });
     s.shapes.push(Shape {
         id: 12,
@@ -269,6 +270,7 @@ fn sample() -> Workbook {
         line: Color::Rgb(0xFF0000),
         fill_opacity: 1.0,
         text: String::new(),
+        rich_runs: Vec::new(),
     });
     s.shapes.push(Shape {
         id: 13,
@@ -278,6 +280,7 @@ fn sample() -> Workbook {
         line: Color::Auto,
         fill_opacity: 1.0,
         text: "box".into(),
+        rich_runs: Vec::new(),
     });
     let base_chart = Chart {
         id: 20,

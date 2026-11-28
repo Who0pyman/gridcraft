@@ -265,12 +265,29 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
             }
         }
         if !sp.text.is_empty() && !app.editing_text_box(sp.id) {
-            let job = egui::text::LayoutJob::simple(
-                sp.text.clone(),
-                FontId::new(14.0 * geo.z, egui::FontFamily::Name(theme::CELL.into())),
-                if sp.kind == ShapeKind::TextBox { Color32::BLACK } else { Color32::WHITE },
-                r.width() - 8.0,
-            );
+            let job = if sp.rich_runs.is_empty() {
+                egui::text::LayoutJob::simple(
+                    sp.text.clone(),
+                    FontId::new(14.0 * geo.z, egui::FontFamily::Name(theme::CELL.into())),
+                    if sp.kind == ShapeKind::TextBox { Color32::BLACK } else { Color32::WHITE },
+                    (r.width() - 8.0).max(1.0),
+                )
+            } else {
+                let mut job = egui::text::LayoutJob::default();
+                job.wrap.max_width = (r.width() - 8.0).max(1.0);
+                for run in &sp.rich_runs {
+                    let color = run.color.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::BLACK);
+                    // DrawingML font sizes are in points; egui uses screen pixels.
+                    let px = run.size_pt.clamp(4.0, 72.0) * (96.0 / 72.0) * geo.z;
+                    let font = if run.bold {
+                        theme::ui_bold(px)
+                    } else {
+                        FontId::new(px, egui::FontFamily::Name(theme::CELL.into()))
+                    };
+                    job.append(&run.text, 0.0, egui::text::TextFormat { font_id: font, color, ..Default::default() });
+                }
+                job
+            };
             let g = p.layout_job(job);
             let pos = if sp.kind == ShapeKind::TextBox { r.min + vec2(4.0, 4.0) } else { r.center() - g.size() / 2.0 };
             p.galley(pos, g, Color32::BLACK);

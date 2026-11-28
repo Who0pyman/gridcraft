@@ -887,6 +887,7 @@ fn insert_shape(s: &mut Session, p: &Json) -> Result<Json> {
         fill_opacity: 1.0,
         line,
         text: str_param(p, "text").unwrap_or("").into(),
+        rich_runs: Vec::new(),
     };
     let sheet = d.wb.active_sheet;
     edit(s, |cx| {
@@ -922,6 +923,7 @@ fn shape_set_text(s: &mut Session, p: &Json) -> Result<Json> {
     edit(s, |cx| {
         let shape = cx.sheet_mut(sheet)?.shapes.iter_mut().find(|shape| shape.id == id).ok_or_else(|| bad("shape.setText", "no such text box"))?;
         shape.text = text.into();
+        shape.rich_runs.clear();
         Ok(Json::Null)
     })
 }
@@ -1314,6 +1316,7 @@ fn insert_icon(s: &mut Session, p: &Json) -> Result<Json> {
         fill_opacity: 1.0,
         line: Color::Auto,
         text: name,
+        rich_runs: Vec::new(),
     };
     let sheet = d.wb.active_sheet;
     edit(s, |cx| {

@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use gridcraft_core::{CellRef, MAX_COLS, MAX_ROWS};
-use gridcraft_model::{Anchor, AnchorMode, Color, Image, Shape, ShapeKind, Sheet, Theme};
+use gridcraft_model::{Anchor, AnchorMode, Color, Image, Shape, ShapeKind, ShapeTextRun, Sheet, Theme};
 
 use crate::IoError;
 use crate::read::Ctx;
@@ -215,13 +215,30 @@ fn read_shape(obj: &El, anchor: Anchor) -> Option<Shape> {
     // highlight paint over all map labels as solid bright green.
     let fill_opacity = shape_fill_opacity(sp);
     let line = ln.and_then(|l| l.child("solidFill")).and_then(dml_color).unwrap_or_default();
-    let text = obj
-        .child("txBody")
-        .map(|tb| {
-            tb.kids("p").map(|p| p.kids("r").filter_map(|r| r.child("t")).map(|t| t.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n")
-        })
-        .unwrap_or_default();
-    Some(Shape { id: 0, kind, anchor, fill, fill_opacity, line, text })
+    let mut rich_runs: Vec<ShapeTextRun> = Vec::new();
+    if let Some(body) = obj.child("txBody") {
+        for (i, paragraph) in body.kids("p").enumerate() {
+            if i > 0 {
+                rich_runs.push(ShapeTextRun { text: "\n".into(), color: Color::Auto, size_pt: 10.0, bold: false });
+            }
+            for run in &paragraph.children {
+                match run.name.as_str() {
+                    "r" | "fld" => {
+                        let Some(text) = run.child("t").map(|v| v.text.clone()) else { continue };
+                        let properties = run.child("rPr");
+                        let color = properties.and_then(|p| p.child("solidFill")).and_then(dml_color).unwrap_or_default();
+                        let size_pt = properties.and_then(|p| p.attr_u32("sz")).map(|v| v as f32 / 100.0).unwrap_or(10.0);
+                        let bold = properties.is_some_and(|p| p.flag("b", false));
+                        rich_runs.push(ShapeTextRun { text, color, size_pt, bold });
+                    }
+                    "br" => rich_runs.push(ShapeTextRun { text: "\n".into(), color: Color::Auto, size_pt: 10.0, bold: false }),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let text = rich_runs.iter().map(|run| run.text.as_str()).collect::<String>();
+    Some(Shape { id: 0, kind, anchor, fill, fill_opacity, line, text, rich_runs })
 }
 
 /// DrawingML alpha is stored as 0..100000, not as a cell-style transparency.
@@ -441,6 +458,25 @@ pub fn image_content_type(ext: &str) -> &'static str {
 #[cfg(test)]
 mod opacity_regression_tests {
     use super::*;
+
+    #[test]
+    fn preserves_rich_well_status_label_color() {
+        let xml = crate::xml::parse(br#"<sp>
+            <nvSpPr><cNvSpPr txBox="1"/></nvSpPr>
+            <spPr><prstGeom prst="rect"/></spPr>
+            <txBody><p>
+                <r><rPr sz="700" b="1"><solidFill><srgbClr val="FF0000"/></solidFill></rPr><t>ACTIVE GAS </t></r>
+                <r><rPr sz="700" b="1"><solidFill><schemeClr val="tx1"/></solidFill></rPr><t>WELL</t></r>
+            </p></txBody>
+        </sp>"#).unwrap();
+        let sh = read_shape(&xml, Anchor::default()).unwrap();
+        assert_eq!(sh.text, "ACTIVE GAS WELL");
+        assert_eq!(sh.rich_runs.len(), 2);
+        assert_eq!(sh.rich_runs[0].color, Color::Rgb(0xFF0000));
+        assert!((sh.rich_runs[0].size_pt - 7.0).abs() < 0.001);
+        assert!(sh.rich_runs[0].bold);
+    }
+
 
     #[test]
     fn preserves_color_opacity_from_well_map_shapes() {

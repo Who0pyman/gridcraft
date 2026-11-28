@@ -95,6 +95,7 @@ fn stroke(s: &mut Session, p: &Json) -> Result<Json> {
         fill_opacity: 1.0,
         line: Color::from_hex(&color).unwrap_or(Color::rgb(0x1F, 0x5F, 0xC9)),
         text,
+        rich_runs: Vec::new(),
     };
     edit(s, |cx| {
         cx.sheet_mut(si)?.shapes.push(shape);

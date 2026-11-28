@@ -420,6 +420,15 @@ pub enum ShapeKind {
     Ink,
 }
 
+/// Individually formatted DrawingML runs inside an imported Excel text box.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShapeTextRun {
+    pub text: String,
+    pub color: Color,
+    pub size_pt: f32,
+    pub bold: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
     pub id: u32,
@@ -432,6 +441,9 @@ pub struct Shape {
     pub fill_opacity: f32,
     pub line: Color,
     pub text: String,
+    /// Rich label styling from Excel drawing runs; empty for native/plain text boxes.
+    #[serde(default)]
+    pub rich_runs: Vec<ShapeTextRun>,
 }
 
 fn opaque_shape_fill() -> f32 { 1.0 }
