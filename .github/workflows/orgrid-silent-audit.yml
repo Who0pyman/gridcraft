@@ -1,6 +1,7 @@
 name: Silent ORGrid compiler audit
 
 on:
+  workflow_dispatch:
   push:
     branches: [chatgpt/orgrid-silent-ci-20261126]
 
