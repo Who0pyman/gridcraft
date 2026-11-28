@@ -105,7 +105,7 @@ jobs:
           dmg=$(find dist/release -maxdepth 1 -name '*aarch64.dmg' -print -quit)
           test -f "$dmg"
           app=target/macos-package/GridCraft.app
-          lipo -verify_arch arm64 "$app/Contents/MacOS/GridCraft"
+          lipo "$app/Contents/MacOS/GridCraft" -verify_arch arm64
           hdiutil verify "$dmg"
           cp "$dmg" qa-mac/
           (cd qa-mac && shasum -a 256 -- *.dmg > SHA256SUMS.txt)
