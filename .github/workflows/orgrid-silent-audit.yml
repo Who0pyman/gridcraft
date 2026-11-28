@@ -137,7 +137,7 @@ jobs:
           assert result["updated"] == 1, result
           with open("qa-mac/line-break-cell.json") as handle:
               cell=json.load(handle)
-          assert cell["value"] == "Owner\\n", cell
+          assert cell["value"] == "Owner" + chr(10), cell
           PY
               exit 0
             fi
