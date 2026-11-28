@@ -12,6 +12,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default; .csv/.tsv/.json/.html by extension)", has_doc, save),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path}", has_doc, save_as),
         cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|xlsm|xltx|xltm|csv|tsv|json|html} → {base64}", has_doc, save_bytes),
+        cmd!(query "file.externalLinks", "Inspect External Workbook Links", ["File"], None, "{} → {links: [{index,target,sheets,part}]}", has_doc, external_links),
         cmd!(noundo "file.close", "Close", ["File"], Some("Cmd+W"), "{force?: bool}", has_doc, close),
         cmd!(noundo "file.exportCsv", "Export as CSV", ["File", "Export"], None, "{path, sheet?}", has_doc, |s, p| export(s, p, "csv")),
         cmd!(noundo "file.exportHtml", "Save as Web Page", ["File", "Export"], None, "{path}", has_doc, |s, p| export(s, p, "html")),
@@ -248,6 +249,17 @@ fn save_as(s: &mut Session, p: &Json) -> Result<Json> {
         return ok();
     }
     save(s, p)
+}
+
+fn external_links(s: &mut Session, _: &Json) -> Result<Json> {
+    let doc = s.doc()?;
+    let bytes = doc.original_xlsx.as_ref()
+        .ok_or_else(|| EngineError::Other("External-link inspection requires an imported Excel workbook.".into()))?;
+    let links = gridcraft_xlsx::inspect_external_links(bytes)?;
+    Ok(json!({"links": links.iter().map(|link| json!({
+        "index": link.index, "target": link.target,
+        "sheets": link.sheets, "part": link.part
+    })).collect::<Vec<_>>() }))
 }
 
 fn save_bytes(s: &mut Session, p: &Json) -> Result<Json> {

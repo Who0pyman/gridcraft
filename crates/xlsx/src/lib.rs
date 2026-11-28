@@ -16,6 +16,7 @@ mod chart;
 mod chartex;
 mod csv;
 mod drawing;
+mod external;
 mod fmla;
 mod ods;
 mod package;
@@ -39,6 +40,7 @@ use gridcraft_core::DateSystem;
 use gridcraft_model::Workbook;
 
 pub use csv::{read_csv, write_csv};
+pub use external::{ExternalWorkbookLink, inspect_external_links};
 pub use ods::read_ods;
 pub use xlsb::read_xlsb;
 
