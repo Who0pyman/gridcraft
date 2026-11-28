@@ -24,6 +24,7 @@ fn tree() -> Vec<(&'static str, Vec<Entry>)> {
                 ("Close", "file.close", Some("CMD+W")),
                 ("Save", "file.save", Some("CMD+S")),
                 ("Save As…", "file.saveAs", Some("CMD+SHIFT+S")),
+                ("Open Current Workbook in Microsoft Excel…", "file.openInExcel", None),
                 ("Export as CSV…", "dialog:saveCopy:csv", None),
                 ("Save as Web Page…", "dialog:saveCopy:html", None),
                 ("-", "", None),
@@ -48,6 +49,7 @@ fn tree() -> Vec<(&'static str, Vec<Entry>)> {
                 ("Fill Right", "edit.fillRight", None),
                 ("Series…", "dialog:series", None),
                 ("Flash Fill", "edit.flashFill", None),
+                ("Append Line Break to Selected Cells", "edit.appendLineBreak", None),
                 ("-", "", None),
                 ("Clear All", "edit.clearAll", None),
                 ("Clear Formats", "edit.clearFormats", None),
@@ -275,6 +277,28 @@ impl NativeMenu {
                 }
             }
             if select_theme(app, &id) {
+                continue;
+            }
+            if id == "file.openInExcel" {
+                match app.session.active() {
+                    None => app.message = Some(("GridCraft".into(), "No workbook is open.".into())),
+                    Some(doc) if doc.is_dirty() => {
+                        app.message = Some(("GridCraft".into(), "Save or discard your GridCraft changes before opening this workbook in Microsoft Excel. The external application cannot see unsaved edits.".into()));
+                    }
+                    Some(doc) => {
+                        if let Some(path) = &doc.path {
+                            if let Err(error) = std::process::Command::new("/usr/bin/open")
+                                .args(["-a", "Microsoft Excel"])
+                                .arg(path)
+                                .spawn()
+                            {
+                                app.message = Some(("GridCraft".into(), format!("Could not start Microsoft Excel: {error}")));
+                            }
+                        } else {
+                            app.message = Some(("GridCraft".into(), "Save the workbook to a file before opening it in Microsoft Excel.".into()));
+                        }
+                    }
+                }
                 continue;
             }
             if let Some(url) = id.strip_prefix("url:") {

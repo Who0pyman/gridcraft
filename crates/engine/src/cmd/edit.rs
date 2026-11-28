@@ -93,6 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             fill_series
         ),
         cmd!("edit.flashFill", "Flash Fill", ["Home", "Editing", "Fill"], Some("Cmd+E"), "{range?}", has_doc, flash_fill),
+        cmd!("edit.appendLineBreak", "Append Line Break", ["Edit"], None, "{range?}: append a line break to text and formulas; preserve formatting and enable Wrap Text", has_doc, append_line_break),
         cmd!(noundo "edit.find", "Find…", ["Home", "Editing", "Find & Select"], Some("Cmd+F"), "{what, matchCase?, wholeCell?, lookIn?: formulas|values, byColumns?, all?: bool, within?: sheet|workbook}", has_doc, find),
         cmd!(
             "edit.replace",
@@ -1419,6 +1420,57 @@ fn replace_ci(text: &str, what: &str, with: &str) -> String {
     out
 }
 
+// ---------------------------------------------------------------- native Excel-compatible text action
+
+/// Append a line break to selected text or formula cells. This is a built-in
+/// alternative to the common VBA pattern that appends vbLf/CHAR(10) and WrapText.
+/// Leave blank, numeric and boolean constants unchanged rather than coercing their types.
+/// A single committed command gives the whole selection one undo step.
+fn append_line_break(s: &mut Session, p: &Json) -> Result<Json> {
+    let sheet = target_sheet(s, p)?;
+    let ranges = target_ranges(s, p)?;
+    edit(s, |cx| {
+        // Gather existing cells, not every coordinate: whole-column selections must
+        // not walk all 1,048,576 rows or materialize a million blank cells.
+        let mut selected = std::collections::BTreeMap::<CellRef, Cell>::new();
+        for range in &ranges {
+            if let Some(sh) = cx.wb.sheet(sheet) {
+                for (at, cell) in sh.cells.iter_range(*range) {
+                    if matches!(cell.value, Value::Text(_)) || cell.formula.is_some() {
+                        selected.insert(at, cell.clone());
+                        if selected.len() > 100_000 {
+                            return Err(bad("edit.appendLineBreak", "Select 100,000 text/formula cells or fewer per operation."));
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut changed = 0usize;
+        for (at, mut cell) in selected {
+            if let Some(formula) = &cell.formula {
+                // Preserve the original calculation and append the Excel CHAR(10) result.
+                // Validate before modifying any cell: an error aborts the entire edit.
+                let formula_text = format!("({})&CHAR(10)", formula.text);
+                let expression = gridcraft_formula::parse(&formula_text)
+                    .map_err(|e| bad("edit.appendLineBreak", format!("Cannot append to formula at {}: {e}", at.a1())))?;
+                cell.formula = Some(std::sync::Arc::new(Formula::from_expr(expression)));
+                cell.value = Value::Empty;
+            } else if let Value::Text(value) = &cell.value {
+                cell.value = Value::text(format!("{value}\n"));
+            } else {
+                continue;
+            }
+
+            cell.style = cx.wb.styles.derive(cell.style, |style| style.align.wrap = true);
+            cx.sheet_mut(sheet)?.set_cell(at, cell);
+            cx.touch(sheet, at);
+            changed += 1;
+        }
+        Ok(json!({"updated": changed}))
+    })
+}
+
 // ---------------------------------------------------------------- format painter
 
 fn format_painter(s: &mut Session, p: &Json) -> Result<Json> {
@@ -1513,6 +1565,48 @@ mod tests {
         assert_eq!(get(&mut s, "D1")["formula"], "=(B3*2)*1");
         assert_eq!(get(&mut s, "D1")["value"], json!(8.0));
         assert_eq!(get(&mut s, "E1")["value"], json!(5.0));
+    }
+
+    #[test]
+    fn append_line_break_is_formula_aware_and_undoable() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("cell.set", json!({"cell": "A1", "input": "Owner"})).unwrap();
+        s.execute("cell.set", json!({"cell": "B1", "input": "=A1"})).unwrap();
+        s.execute("cell.set", json!({"cell": "C1", "input": "5"})).unwrap();
+        s.execute("selection.set", json!({"range": "A1:C1"})).unwrap();
+        let r = s.execute("edit.appendLineBreak", json!({})).unwrap();
+        assert_eq!(r["updated"], 2);
+        let sh = s.doc().unwrap().wb.active().unwrap();
+        let a = sh.cell(CellRef::parse("A1").unwrap()).unwrap();
+        let b = sh.cell(CellRef::parse("B1").unwrap()).unwrap();
+        let c = sh.cell(CellRef::parse("C1").unwrap()).unwrap();
+        assert_eq!(a.value, Value::text("Owner\n"));
+        assert!(b.formula.as_ref().unwrap().text.contains("CHAR(10)"));
+        assert!(sh.input_text(CellRef::parse("B1").unwrap()).contains("CHAR(10)"));
+        assert!(s.doc().unwrap().wb.styles.get(a.style).align.wrap);
+        assert!(s.doc().unwrap().wb.styles.get(b.style).align.wrap);
+        assert_eq!(c.value, Value::Number(5.0));
+        s.execute("edit.undo", json!({})).unwrap();
+        let sh = s.doc().unwrap().wb.active().unwrap();
+        assert_eq!(sh.cell(CellRef::parse("A1").unwrap()).unwrap().value, Value::text("Owner"));
+        assert_eq!(sh.cell(CellRef::parse("B1").unwrap()).unwrap().formula.as_ref().unwrap().text, "A1");
+        s.execute("edit.redo", json!({})).unwrap();
+        assert_eq!(s.doc().unwrap().wb.active().unwrap().cell(CellRef::parse("A1").unwrap()).unwrap().value, Value::text("Owner\n"));
+    }
+
+    #[test]
+    fn append_line_break_ignores_blank_and_numeric_cells_in_large_selection() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("cell.set", json!({"cell": "A5", "input": "Title"})).unwrap();
+        s.execute("cell.set", json!({"cell": "A8", "input": "3.25"})).unwrap();
+        let result = s.execute("edit.appendLineBreak", json!({"range":"A:A"})).unwrap();
+        assert_eq!(result["updated"], 1);
+        let sh = s.doc().unwrap().wb.active().unwrap();
+        assert_eq!(sh.value(CellRef::parse("A5").unwrap()), Value::text("Title\n"));
+        assert_eq!(sh.value(CellRef::parse("A8").unwrap()), Value::Number(3.25));
+        assert_eq!(sh.cells.len(), 2);
     }
 
     #[test]

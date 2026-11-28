@@ -123,6 +123,22 @@ jobs:
             if target/macos-package/bin/gridcraft-cli send 17979 document.inspect >qa-mac/launch.json 2>/dev/null; then
               test -s qa-mac/launch.json
               cat qa-mac/launch.json
+              # Exercise the packaged engine, not just the window:
+              # text edits must be undoable and the built-in macro replacement must work.
+              cli=target/macos-package/bin/gridcraft-cli
+              "$cli" send 17979 cell.set '{"cell":"A1","input":"Owner"}' >qa-mac/edit.json
+              "$cli" send 17979 selection.set '{"range":"A1"}' >qa-mac/selection.json
+              "$cli" send 17979 edit.appendLineBreak '{}' >qa-mac/line-break.json
+              "$cli" send 17979 cell.get '{"cell":"A1"}' >qa-mac/line-break-cell.json
+              python3 - <<'PY'
+          import json
+          with open("qa-mac/line-break.json") as handle:
+              result=json.load(handle)
+          assert result["updated"] == 1, result
+          with open("qa-mac/line-break-cell.json") as handle:
+              cell=json.load(handle)
+          assert cell["value"] == "Owner\\n", cell
+          PY
               exit 0
             fi
             sleep 1
