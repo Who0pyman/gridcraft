@@ -206,7 +206,15 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
         if !r.intersects(p.clip_rect()) {
             continue;
         }
-        let fill = sp.fill.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::TRANSPARENT);
+        let base_fill = sp.fill.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::TRANSPARENT);
+        let fill = if base_fill == Color32::TRANSPARENT {
+            base_fill
+        } else {
+            Color32::from_rgba_unmultiplied(
+                base_fill.r(), base_fill.g(), base_fill.b(),
+                (255.0 * sp.fill_opacity.clamp(0.0, 1.0)).round() as u8
+            )
+        };
         let line = sp.line.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::DARK_GRAY);
         let outline = shape_outline(sp.kind, sp.line, wb);
         match sp.kind {

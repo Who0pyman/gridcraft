@@ -426,9 +426,15 @@ pub struct Shape {
     pub kind: ShapeKind,
     pub anchor: Anchor,
     pub fill: Color,
+    /// The fill's DrawingML alpha channel, where 0.05 means 5% opacity.
+    /// Existing native GridCraft shapes and old saved JSON use opaque fills.
+    #[serde(default = "opaque_shape_fill")]
+    pub fill_opacity: f32,
     pub line: Color,
     pub text: String,
 }
+
+fn opaque_shape_fill() -> f32 { 1.0 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SparklineKind {

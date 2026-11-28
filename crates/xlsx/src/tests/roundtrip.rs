@@ -258,6 +258,7 @@ fn sample() -> Workbook {
         anchor: Anchor { cell: at("E10"), dx: 0.0, dy: 0.0, width: 64.0, height: 40.0, mode: AnchorMode::Absolute },
         fill: Color::Rgb(0x4472C4),
         line: Color::Rgb(0x000000),
+        fill_opacity: 1.0,
         text: "Hi\nthere".into(),
     });
     s.shapes.push(Shape {
@@ -266,6 +267,7 @@ fn sample() -> Workbook {
         anchor: Anchor { cell: at("E14"), dx: 0.0, dy: 0.0, width: 64.0, height: 0.0, ..Default::default() },
         fill: Color::Auto,
         line: Color::Rgb(0xFF0000),
+        fill_opacity: 1.0,
         text: String::new(),
     });
     s.shapes.push(Shape {
@@ -274,6 +276,7 @@ fn sample() -> Workbook {
         anchor: Anchor { cell: at("E16"), dx: 0.0, dy: 0.0, width: 64.0, height: 40.0, ..Default::default() },
         fill: Color::Auto,
         line: Color::Auto,
+        fill_opacity: 1.0,
         text: "box".into(),
     });
     let base_chart = Chart {

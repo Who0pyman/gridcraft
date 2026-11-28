@@ -210,6 +210,10 @@ fn read_shape(obj: &El, anchor: Anchor) -> Option<Shape> {
         _ => ShapeKind::Rectangle,
     };
     let fill = sp.child("solidFill").and_then(dml_color).unwrap_or_default();
+    // Excel DrawingML colors can have an alpha transform nested inside
+    // <a:srgbClr> or <a:schemeClr>; ignoring it makes a 5%-opacity
+    // highlight paint over all map labels as solid bright green.
+    let fill_opacity = shape_fill_opacity(sp);
     let line = ln.and_then(|l| l.child("solidFill")).and_then(dml_color).unwrap_or_default();
     let text = obj
         .child("txBody")
@@ -217,7 +221,18 @@ fn read_shape(obj: &El, anchor: Anchor) -> Option<Shape> {
             tb.kids("p").map(|p| p.kids("r").filter_map(|r| r.child("t")).map(|t| t.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n")
         })
         .unwrap_or_default();
-    Some(Shape { id: 0, kind, anchor, fill, line, text })
+    Some(Shape { id: 0, kind, anchor, fill, fill_opacity, line, text })
+}
+
+/// DrawingML alpha is stored as 0..100000, not as a cell-style transparency.
+/// An absent alpha transform is fully opaque.
+fn shape_fill_opacity(properties: &El) -> f32 {
+    properties
+        .child("solidFill")
+        .and_then(|fill| fill.children.iter().find_map(|color| color.child("alpha")))
+        .and_then(|alpha| alpha.attr_u32("val"))
+        .map(|alpha| (alpha.min(100_000) as f32) / 100_000.0)
+        .unwrap_or(1.0)
 }
 
 // ---------------------------------------------------------------- writing
@@ -338,7 +353,14 @@ pub fn write_drawing(sheet: &Sheet, theme: &Theme, objs: &[Obj<'_>]) -> String {
                     xfrm(&sh.anchor, "a:xfrm")
                 );
                 if let Some(c) = srgb(&sh.fill, theme) {
-                    let _ = write!(s, "<a:solidFill>{c}</a:solidFill>");
+                    if sh.fill_opacity < 1.0 {
+                        let alpha = (sh.fill_opacity.clamp(0.0, 1.0) * 100_000.0).round() as u32;
+                        // Keep opacity through a GridCraft-authored XLSX export as well.
+                        let color = c.replacen("/>", &format!("><a:alpha val=\"{alpha}\"/></a:srgbClr>"), 1);
+                        let _ = write!(s, "<a:solidFill>{color}</a:solidFill>");
+                    } else {
+                        let _ = write!(s, "<a:solidFill>{c}</a:solidFill>");
+                    }
                 }
                 let line_c = srgb(&sh.line, theme);
                 if line_c.is_some() || sh.kind == ShapeKind::Arrow {
@@ -413,5 +435,23 @@ pub fn image_content_type(ext: &str) -> &'static str {
         "wmf" => "image/x-wmf",
         "webp" => "image/webp",
         _ => "image/png",
+    }
+}
+
+#[cfg(test)]
+mod opacity_regression_tests {
+    use super::*;
+
+    #[test]
+    fn preserves_color_opacity_from_well_map_shapes() {
+        for (alpha, expected) in [(5000u32, 0.05f32), (10000, 0.10), (20000, 0.20)] {
+            let markup = format!(
+                "<spPr><a:solidFill xmlns:a=\"urn:a\"><a:srgbClr val=\"00B050\"><a:alpha val=\"{alpha}\"/></a:srgbClr></a:solidFill></spPr>"
+            );
+            let xml = crate::xml::parse(markup.as_bytes()).unwrap();
+            assert!((shape_fill_opacity(&xml) - expected).abs() < 0.001);
+        }
+        let opaque = crate::xml::parse(b"<spPr><solidFill><srgbClr val=\"FF0000\"/></solidFill></spPr>").unwrap();
+        assert_eq!(shape_fill_opacity(&opaque), 1.0);
     }
 }
