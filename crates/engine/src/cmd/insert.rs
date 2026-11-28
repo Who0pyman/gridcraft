@@ -884,6 +884,7 @@ fn insert_shape(s: &mut Session, p: &Json) -> Result<Json> {
             mode: anchor_mode_param(p).unwrap_or_default(),
         },
         fill,
+        fill_opacity: 1.0,
         line,
         text: str_param(p, "text").unwrap_or("").into(),
     };
@@ -1310,6 +1311,7 @@ fn insert_icon(s: &mut Session, p: &Json) -> Result<Json> {
         kind: ShapeKind::Icon,
         anchor: Anchor { cell: at, dx: 4.0, dy: 4.0, width: size, height: size, mode: anchor_mode_param(p).unwrap_or_default() },
         fill: color,
+        fill_opacity: 1.0,
         line: Color::Auto,
         text: name,
     };
