@@ -47,6 +47,9 @@ jobs:
             tail -n 15 "qa-results/$name.log"
           done
           exit 0
+      - name: Verify independent external workbook link inspection
+        shell: bash
+        run: cargo test -p gridcraft-xlsx reads_external_target_and_sheet_names_without_mutating_source -- --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
