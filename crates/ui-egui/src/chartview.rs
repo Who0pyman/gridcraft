@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use egui::epaint::{PathShape, PathStroke};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use gridcraft_chart::{HAlign, Prim, VAlign};
-use gridcraft_engine::model::{Anchor, ShapeKind, Sheet, Workbook};
+use gridcraft_engine::model::{Anchor, Color, ShapeKind, Sheet, Workbook};
 
 use crate::SheetApp;
 use crate::grid::Geo;
@@ -186,6 +186,18 @@ pub(crate) fn anchor_rect(geo: &Geo, sh: &Sheet, a: &Anchor) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(a.width * geo.z, a.height.max(1.0) * geo.z))
 }
 
+/// Excel's transparent text labels have no border. DrawingML omits <a:ln>
+/// for these shapes, which the importer represents as Color::Auto. Giving
+/// such labels a dark default outline incorrectly frames every tract name.
+fn shape_outline(kind: ShapeKind, line: Color, wb: &Workbook) -> Stroke {
+    if kind == ShapeKind::TextBox && line == Color::Auto {
+        Stroke::NONE
+    } else {
+        let rgba = line.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::DARK_GRAY);
+        Stroke::new(1.0, rgba)
+    }
+}
+
 static TEXTURES: std::sync::LazyLock<Mutex<HashMap<(u32, usize), egui::TextureHandle>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: usize, sh: &Sheet) {
@@ -196,10 +208,11 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
         }
         let fill = sp.fill.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::TRANSPARENT);
         let line = sp.line.resolve(&wb.theme).map(theme::color32).unwrap_or(Color32::DARK_GRAY);
+        let outline = shape_outline(sp.kind, sp.line, wb);
         match sp.kind {
             ShapeKind::Rectangle | ShapeKind::TextBox => {
                 p.rect_filled(r, 0.0, fill);
-                p.rect_stroke(r, 0.0, Stroke::new(1.0, line), StrokeKind::Inside);
+                p.rect_stroke(r, 0.0, outline, StrokeKind::Inside);
             }
             ShapeKind::RoundedRectangle => {
                 p.rect_filled(r, 10.0 * geo.z, fill);
@@ -341,4 +354,17 @@ pub fn hit(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option<(&'static s
         }
     }
     None
+}
+
+#[cfg(test)]
+mod rendering_regressions {
+    use super::*;
+
+    #[test]
+    fn excel_plat_textboxes_do_not_gain_fake_borders() {
+        let wb = Workbook::new();
+        assert_eq!(shape_outline(ShapeKind::TextBox, Color::Auto, &wb).width, 0.0);
+        assert_eq!(shape_outline(ShapeKind::TextBox, Color::Rgb(0x0070C0), &wb).width, 1.0);
+        assert_eq!(shape_outline(ShapeKind::Rectangle, Color::Auto, &wb).width, 1.0);
+    }
 }
