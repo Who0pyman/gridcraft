@@ -569,6 +569,7 @@ impl Dialog {
             "pickList" => Dialog::custom("pickList", "Pick From List", json!({})),
             "saveCopy" => Dialog::custom("saveCopy", "Save a Copy", json!({"format": p("format")})),
             "saveChanges" => Dialog::custom("saveChanges", "Save Changes?", json!({"title": p("title")})),
+            "quitChanges" => Dialog::custom("quitChanges", "Unsaved Workbooks", json!({"count": p("count")})),
             "start" => Dialog::custom("start", "GridCraft", json!({})),
             "comments" => {
                 app.grid.pane = Some("comments".into());
@@ -798,6 +799,52 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                             };
                             app.run_or_alert(id, json!({"path": t}));
                         }
+                    }
+                }
+                "quitChanges" => {
+                    let dirty: Vec<(usize, String)> = app.session.documents().iter().enumerate()
+                        .filter(|(_, doc)| doc.is_dirty())
+                        .map(|(i, doc)| (i, doc.display_title()))
+                        .collect();
+                    ui.label("Changes have not been saved. Closing GridCraft now would discard them.");
+                    for (_, title) in &dirty {
+                        ui.label(format!("Unsaved: {title}"));
+                    }
+                    ui.add_space(8.0);
+                    if ui.button("Save All and Quit").clicked() {
+                        let original = app.session.active_index();
+                        let mut failures = Vec::new();
+                        for (i, title) in dirty {
+                            if let Err(error) = app.run("window.activate", json!({"index": i})) {
+                                failures.push(format!("{title}: {error}"));
+                                continue;
+                            }
+                            if app.session.active().is_some_and(|doc| doc.path.is_none()) {
+                                failures.push(format!("{title}: choose Save As before quitting"));
+                                continue;
+                            }
+                            if let Err(error) = app.run("file.save", json!({})) {
+                                failures.push(format!("{title}: {error}"));
+                            } else if app.session.active().is_some_and(|doc| doc.is_dirty()) {
+                                failures.push(format!("{title}: changes remain unsaved"));
+                            }
+                        }
+                        let _ = app.run("window.activate", json!({"index": original}));
+                        if failures.is_empty() && app.session.documents().iter().all(|doc| !doc.is_dirty()) {
+                            app.exit_confirmed = true;
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                            open = false;
+                        } else {
+                            app.message = Some(("Save failed — GridCraft remains open".into(), failures.join("\n")));
+                        }
+                    }
+                    if ui.button("Discard Changes and Quit").clicked() {
+                        app.exit_confirmed = true;
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        open = false;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        open = false;
                     }
                 }
                 "saveChanges" => {

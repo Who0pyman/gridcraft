@@ -148,6 +148,9 @@ pub struct SheetApp {
     pub editor: Option<editor::EditState>,
     pub text_box_editor: Option<text_box::EditState>,
     pub dialog: Option<dialogs::Dialog>,
+    /// Set only after the user explicitly approves quitting with unsaved changes
+    /// or all open documents have been saved successfully.
+    pub exit_confirmed: bool,
     pub message: Option<(String, String)>,
     pub toast: Option<(String, f64)>,
     pub services: Services,
@@ -180,6 +183,7 @@ impl SheetApp {
             editor: None,
             text_box_editor: None,
             dialog: None,
+            exit_confirmed: false,
             message: None,
             toast: None,
             services,

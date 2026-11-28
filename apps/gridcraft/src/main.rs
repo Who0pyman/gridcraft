@@ -27,6 +27,24 @@ struct App(SheetApp, #[cfg(target_os = "macos")] Option<native_menu::NativeMenu>
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // The native red window close button and Cmd+Q bypass file.close and its
+        // saveChanges dialog. Intercept the root viewport close before eframe exits.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.0.exit_confirmed {
+            // Include in-progress cell/text-box editing in the dirty check.
+            let cell_committed = self.0.commit_edit(0, 0, false, false);
+            let box_committed = self.0.commit_text_box_edit();
+            let dirty = self.0.session.documents().iter().filter(|doc| doc.is_dirty()).count();
+            if !cell_committed || box_committed.is_err() || dirty > 0 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                if box_committed.is_err() {
+                    self.0.message = Some(("GridCraft".into(), "Cannot close: commit the current text box edit first.".into()));
+                } else if !cell_committed {
+                    self.0.message = Some(("GridCraft".into(), "Cannot close: complete or cancel your current cell edit first.".into()));
+                } else if self.0.dialog.is_none() {
+                    self.0.open_dialog("quitChanges", json!({"count": dirty}));
+                }
+            }
+        }
         #[cfg(target_os = "macos")]
         {
             if self.1.is_none() && std::env::var_os("GRIDCRAFT_NO_NATIVE_MENU").is_none() {
