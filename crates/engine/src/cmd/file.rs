@@ -103,6 +103,27 @@ fn xlsx_preservation_error(reason: &str) -> EngineError {
     ))
 }
 
+fn shape_anchors_only(before: &[gridcraft_model::Shape], after: &[gridcraft_model::Shape]) -> bool {
+    before.len() == after.len() && before.iter().zip(after).all(|(a, b)| {
+        let mut copy = a.clone();
+        copy.anchor = b.anchor;
+        copy == *b && a.anchor.mode == b.anchor.mode
+    })
+}
+fn image_anchors_only(before: &[gridcraft_model::Image], after: &[gridcraft_model::Image]) -> bool {
+    before.len() == after.len() && before.iter().zip(after).all(|(a, b)| {
+        let mut copy = a.clone();
+        copy.anchor = b.anchor;
+        copy == *b && a.anchor.mode == b.anchor.mode
+    })
+}
+fn chart_anchors_only(before: &[gridcraft_model::Chart], after: &[gridcraft_model::Chart]) -> bool {
+    before.len() == after.len() && before.iter().zip(after).all(|(a, b)| {
+        let mut copy = a.clone();
+        copy.anchor = b.anchor;
+        copy == *b && a.anchor.mode == b.anchor.mode
+    })
+}
 /// Package patching writes cell content and styles, not every workbook feature.
 /// If the in-memory model has other edits, returning success would silently lose
 /// those edits while claiming the file was saved. Fail rather than discard them.
@@ -146,9 +167,9 @@ pub(crate) fn unsupported_cell_patch_change(before: &gridcraft_model::Workbook, 
             || previous.cell_pictures != current.cell_pictures
             || previous.comments != current.comments
             || previous.hyperlinks != current.hyperlinks
-            || previous.charts != current.charts
-            || previous.images != current.images
-            || previous.shapes != current.shapes
+            || !chart_anchors_only(&previous.charts, &current.charts)
+            || !image_anchors_only(&previous.images, &current.images)
+            || !shape_anchors_only(&previous.shapes, &current.shapes)
             || previous.sparklines != current.sparklines
             || previous.pivots != current.pivots
             || previous.protection != current.protection
@@ -190,10 +211,24 @@ fn encode_workbook(d: &DocState, path: &str, kind: crate::io::FileKind) -> Resul
     }
     if d.xlsx_structural_edits.is_empty() {
         if let Some(change) = unsupported_cell_patch_change(&d.saved, &d.wb) {
-            return Err(preservation_error(&format!("This edit cannot be represented by a cell-only package patch ({change}).")));
+            return Err(preservation_error(&format!("This edit cannot be represented by a safe package patch ({change}).")));
         }
-        return gridcraft_xlsx::patch_xlsx_with_style_copies(original, &d.saved, &d.wb, &d.xlsx_dirty_cells, &d.xlsx_style_copies)
+        let moved = d.saved.sheets.iter().zip(&d.wb.sheets).any(|(a, b)| {
+            a.images != b.images || a.shapes != b.shapes || a.charts != b.charts
+        });
+        // Patch only the object's anchor coordinates in the imported DrawingML.
+        // Every VBA, pivot, unknown part, and picture remains byte-identical.
+        let baseline = if moved {
+            gridcraft_xlsx::patch_object_anchors(original, &d.saved, &d.wb)
+                .map_err(|error| preservation_error(&format!("Drawing position patch failed ({error}).")))?
+        } else {
+            original.clone()
+        };
+        return gridcraft_xlsx::patch_xlsx_with_style_copies(&baseline, &d.saved, &d.wb, &d.xlsx_dirty_cells, &d.xlsx_style_copies)
             .map_err(|error| preservation_error(&format!("The cell patch failed ({error}).")));
+    }
+    if d.saved.sheets.iter().zip(&d.wb.sheets).any(|(a,b)| a.shapes != b.shapes || a.images != b.images || a.charts != b.charts) {
+        return Err(preservation_error("Moving drawings together with structural worksheet edits is not yet safe."));
     }
     if !d.xlsx_style_copies.is_empty() {
         return Err(preservation_error("Combining structural row/column edits with exact Excel format-copy hints is not yet package-safe."));

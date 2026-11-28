@@ -19,6 +19,7 @@ mod drawing;
 mod external;
 mod fmla;
 mod ods;
+mod object_patch;
 mod package;
 mod patch;
 mod pivot;
@@ -41,6 +42,7 @@ use gridcraft_model::Workbook;
 
 pub use csv::{read_csv, write_csv};
 pub use external::{ExternalWorkbookLink, inspect_external_links};
+pub use object_patch::patch_object_anchors;
 pub use ods::read_ods;
 pub use xlsb::read_xlsb;
 

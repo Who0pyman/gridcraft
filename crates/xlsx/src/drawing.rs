@@ -31,7 +31,7 @@ fn ext_px(e: Option<&El>) -> (f32, f32) {
     }
 }
 
-fn read_anchor(a: &El, sheet: &Sheet) -> Option<Anchor> {
+pub(crate) fn read_anchor(a: &El, sheet: &Sheet) -> Option<Anchor> {
     match a.name.as_str() {
         "twoCellAnchor" => {
             let (cell, dx, dy) = marker(a.child("from")?);
