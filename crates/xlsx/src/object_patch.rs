@@ -198,4 +198,54 @@ mod tests {
         assert!(updated.contains("<xdr:colOff>66675</xdr:colOff>"));
         assert!(updated.contains("preserve=\"yes\""));
     }
+
+    #[test]
+    fn macro_enabled_package_keeps_original_vba_bytes_after_shape_move() {
+        use gridcraft_model::{Workbook, Shape, ShapeKind, Color};
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default();
+        let drawing = concat!(
+            "<xdr:wsDr><xdr:oneCellAnchor>",
+            "<xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>",
+            "<xdr:ext cx=\"609600\" cy=\"190500\"/><xdr:sp><xdr:spPr/></xdr:sp>",
+            "<xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"
+        );
+        for (name, contents) in [
+            ("xl/workbook.xml", "<workbook><sheets><sheet name=\"Map\" r:id=\"rId1\"/></sheets></workbook>"),
+            ("xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>"),
+            ("xl/worksheets/sheet1.xml", "<worksheet/>"),
+            ("xl/worksheets/_rels/sheet1.xml.rels", "<Relationships><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing\" Target=\"../drawings/drawing1.xml\"/></Relationships>"),
+            ("xl/drawings/drawing1.xml", drawing),
+            ("xl/vbaProject.bin", "original_vba_data_must_not_change"),
+            ("xl/externalLinks/externalLink1.xml", "<externalLink preserved=\"yes\"/>"),
+        ] {
+            zip.start_file(name, opts).unwrap();
+            zip.write_all(contents.as_bytes()).unwrap();
+        }
+        let original = zip.finish().unwrap().into_inner();
+        let mut before = Workbook::new();
+        let shape = Shape {
+            id: 10,
+            kind: ShapeKind::TextBox,
+            anchor: Anchor { cell: CellRef::new(2, 1), dx: 0.0, dy: 0.0, width: 64.0, height: 20.0, mode: AnchorMode::MoveOnly },
+            fill: Color::Auto, fill_opacity: 1.0, line: Color::Auto, text: "Well".into(), rich_runs: vec![],
+        };
+        before.sheet_mut(0).unwrap().shapes.push(shape);
+        let mut after = before.clone();
+        after.sheet_mut(0).unwrap().shapes[0].anchor.cell = CellRef::new(5, 4);
+        let output = patch_object_anchors(&original, &before, &after).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(output)).unwrap();
+        let mut vba = String::new();
+        archive.by_name("xl/vbaProject.bin").unwrap().read_to_string(&mut vba).unwrap();
+        assert_eq!(vba, "original_vba_data_must_not_change");
+        let mut link = String::new();
+        archive.by_name("xl/externalLinks/externalLink1.xml").unwrap().read_to_string(&mut link).unwrap();
+        assert_eq!(link, "<externalLink preserved=\"yes\"/>");
+        let mut changed_drawing = String::new();
+        archive.by_name("xl/drawings/drawing1.xml").unwrap().read_to_string(&mut changed_drawing).unwrap();
+        assert!(changed_drawing.contains("<xdr:col>4</xdr:col>"));
+        assert!(changed_drawing.contains("<xdr:row>5</xdr:row>"));
+        assert!(changed_drawing.contains("<xdr:sp><xdr:spPr/></xdr:sp>"));
+    }
 }
