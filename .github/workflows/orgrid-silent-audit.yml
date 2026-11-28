@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   rust-compatibility:
+    if: ${{ !contains(github.event.head_commit.message, '[macos-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -54,6 +55,7 @@ jobs:
           retention-days: 2
 
   linux-qa-executable:
+    if: ${{ !contains(github.event.head_commit.message, '[macos-only]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -88,24 +90,47 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.100.0
+          toolchain: 1.100.1
           targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - name: Package preview Apple Silicon DMG with result recording
+      - name: Package and check Apple Silicon DMG
+        shell: bash
+        env:
+          GRIDCRAFT_BUILD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p qa-mac
+          bash packaging/macos/package.sh --arch aarch64 2>&1 | tee qa-mac/build.log
+          dmg=$(find dist/release -maxdepth 1 -name '*aarch64.dmg' -print -quit)
+          test -f "$dmg"
+          app=target/macos-package/GridCraft.app
+          lipo -verify_arch arm64 "$app/Contents/MacOS/GridCraft"
+          hdiutil verify "$dmg"
+          cp "$dmg" qa-mac/
+          (cd qa-mac && shasum -a 256 -- *.dmg > SHA256SUMS.txt)
+      - name: Launch the packaged desktop app
         shell: bash
         run: |
-          mkdir -p qa-mac
-          set +e
-          bash packaging/macos/package.sh --arch aarch64 >qa-mac/build.log 2>&1
-          echo "$?" >qa-mac/build.exit
-          cp dist/release/*aarch64.dmg qa-mac/ 2>/dev/null || true
-          echo "Mac package build exit=$(cat qa-mac/build.exit)"
-          tail -n 30 qa-mac/build.log
-          exit 0
+          set -euo pipefail
+          app=target/macos-package/GridCraft.app
+          "$app/Contents/MacOS/GridCraft" --version
+          "$app/Contents/MacOS/GridCraft" --sample sales --control 17979 >qa-mac/launch.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$pid"
+            if target/macos-package/bin/gridcraft-cli send 17979 document.inspect >qa-mac/launch.json 2>/dev/null; then
+              test -s qa-mac/launch.json
+              cat qa-mac/launch.json
+              exit 0
+            fi
+            sleep 1
+          done
+          cat qa-mac/launch.log
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
-        continue-on-error: true
         with:
           name: orgrid-latest-macos-preview
           path: qa-mac/
-          retention-days: 3
+          retention-days: 14

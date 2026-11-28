@@ -580,9 +580,7 @@ fn rebase_excel_undo_tracking(d: &mut crate::DocState, structural_action: bool) 
     if d.original_xlsx.is_none() {
         return;
     }
-    if d.saved.sheets.len() != d.wb.sheets.len()
-        || super::file::unsupported_cell_patch_change(&d.saved, &d.wb).is_some()
-    {
+    if d.saved.sheets.len() != d.wb.sheets.len() || super::file::unsupported_cell_patch_change(&d.saved, &d.wb).is_some() {
         d.xlsx_structural_dirty = true;
     }
     for (sheet_index, (before, after)) in d.saved.sheets.iter().zip(&d.wb.sheets).enumerate() {
@@ -599,7 +597,9 @@ fn undo(s: &mut Session, p: &Json) -> Result<Json> {
     for _ in 0..steps {
         let Some(e) = d.undo.pop() else { break };
         let cur = crate::HistoryEntry {
-            label: e.label.clone(), wb: d.wb.clone(), selection: d.selection.clone(),
+            label: e.label.clone(),
+            wb: d.wb.clone(),
+            selection: d.selection.clone(),
             xlsx_dirty_cells: d.xlsx_dirty_cells.clone(),
             xlsx_style_copies: d.xlsx_style_copies.clone(),
             xlsx_structural_edits: d.xlsx_structural_edits.clone(),
@@ -632,7 +632,9 @@ fn redo(s: &mut Session, p: &Json) -> Result<Json> {
     for _ in 0..steps {
         let Some(e) = d.redo.pop() else { break };
         let cur = crate::HistoryEntry {
-            label: e.label.clone(), wb: d.wb.clone(), selection: d.selection.clone(),
+            label: e.label.clone(),
+            wb: d.wb.clone(),
+            selection: d.selection.clone(),
             xlsx_dirty_cells: d.xlsx_dirty_cells.clone(),
             xlsx_style_copies: d.xlsx_style_copies.clone(),
             xlsx_structural_edits: d.xlsx_structural_edits.clone(),

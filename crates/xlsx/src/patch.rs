@@ -1305,13 +1305,10 @@ fn expand_edited_shared_formula_groups(
         };
         let cell = &source[start..end];
         let Some(f_start) = cell.find("<f") else { continue };
-        let f_end = f_start + cell[f_start..]
-            .find('>')
-            .ok_or_else(|| IoError::Xml("shared formula start tag is unterminated".into()))?;
+        let f_end = f_start + cell[f_start..].find('>').ok_or_else(|| IoError::Xml("shared formula start tag is unterminated".into()))?;
         let f_tag = &cell[f_start..=f_end];
         if attr_value(f_tag, "t").as_deref() == Some("shared") {
-            let si = attr_value(f_tag, "si")
-                .ok_or_else(|| IoError::Format("shared formula group has no si attribute".into()))?;
+            let si = attr_value(f_tag, "si").ok_or_else(|| IoError::Format("shared formula group has no si attribute".into()))?;
             group_ids.insert(si);
         }
     }
@@ -1329,31 +1326,24 @@ fn expand_edited_shared_formula_groups(
             cursor = cell_start + 2;
             continue;
         }
-        let tag_end = cell_start + source[cell_start..]
-            .find('>')
-            .ok_or_else(|| IoError::Xml("worksheet cell tag is unterminated".into()))?;
+        let tag_end = cell_start + source[cell_start..].find('>').ok_or_else(|| IoError::Xml("worksheet cell tag is unterminated".into()))?;
         let cell_tag = &source[cell_start..=tag_end];
         if cell_tag.trim_end().ends_with("/>") {
             cursor = tag_end + 1;
             continue;
         }
-        let cell_end = tag_end + 1 + source[tag_end + 1..]
-            .find("</c>")
-            .ok_or_else(|| IoError::Xml("worksheet cell has no closing tag".into()))? + 4;
+        let cell_end = tag_end + 1 + source[tag_end + 1..].find("</c>").ok_or_else(|| IoError::Xml("worksheet cell has no closing tag".into()))? + 4;
         cursor = cell_end;
         let cell_xml = &source[cell_start..cell_end];
 
         let Some(relative_f_start) = cell_xml.find("<f") else { continue };
         let f_start = cell_start + relative_f_start;
-        let f_tag_end = f_start + source[f_start..]
-            .find('>')
-            .ok_or_else(|| IoError::Xml("formula tag is unterminated".into()))?;
+        let f_tag_end = f_start + source[f_start..].find('>').ok_or_else(|| IoError::Xml("formula tag is unterminated".into()))?;
         let f_tag = &source[f_start..=f_tag_end];
         if attr_value(f_tag, "t").as_deref() != Some("shared") {
             continue;
         }
-        let si = attr_value(f_tag, "si")
-            .ok_or_else(|| IoError::Format("shared formula group has no si attribute".into()))?;
+        let si = attr_value(f_tag, "si").ok_or_else(|| IoError::Format("shared formula group has no si attribute".into()))?;
         if !group_ids.contains(&si) {
             continue;
         }
@@ -1361,15 +1351,15 @@ fn expand_edited_shared_formula_groups(
         let address = attr_value(cell_tag, "r")
             .and_then(|s| CellRef::parse(&s))
             .ok_or_else(|| IoError::Format("shared formula has no valid cell address".into()))?;
-        let formula = base.cell(address).and_then(|c| c.formula.as_ref())
+        let formula = base
+            .cell(address)
+            .and_then(|c| c.formula.as_ref())
             .ok_or_else(|| IoError::Format(format!("shared formula missing in model at {}!{}", base.name, address.a1())))?;
 
         let f_end = if f_tag.trim_end().ends_with("/>") {
             f_tag_end + 1
         } else {
-            f_tag_end + 1 + source[f_tag_end + 1..cell_end]
-                .find("</f>")
-                .ok_or_else(|| IoError::Xml("shared formula has no closing tag".into()))? + 4
+            f_tag_end + 1 + source[f_tag_end + 1..cell_end].find("</f>").ok_or_else(|| IoError::Xml("shared formula has no closing tag".into()))? + 4
         };
         replacements.push((f_start, f_end, format!("<f>{}</f>", xml::esc(&crate::fmla::to_file(formula)))));
     }
@@ -1384,36 +1374,26 @@ fn expand_edited_shared_formula_groups(
 /// Preserve explicit row heights, hidden rows and outline metadata changed by
 /// auto-fit, copy or row formatting. Cell edits otherwise create plain <row r>
 /// elements and silently discard the model's new row height.
-fn patch_row_metadata(
-    source: &str,
-    before: &gridcraft_model::Sheet,
-    after: &gridcraft_model::Sheet,
-) -> Result<String, IoError> {
+fn patch_row_metadata(source: &str, before: &gridcraft_model::Sheet, after: &gridcraft_model::Sheet) -> Result<String, IoError> {
     if before.rows == after.rows {
         return Ok(source.to_string());
     }
-    let changed: BTreeSet<u32> = before.rows.keys().chain(after.rows.keys()).copied()
-        .filter(|r| before.rows.get(r) != after.rows.get(r)).collect();
+    let changed: BTreeSet<u32> = before.rows.keys().chain(after.rows.keys()).copied().filter(|r| before.rows.get(r) != after.rows.get(r)).collect();
     let mut result = source.to_string();
     for row in changed {
         let old_info = before.rows.get(&row);
         let new_info = after.rows.get(&row);
         if old_info.and_then(|r| r.style) != new_info.and_then(|r| r.style) {
-            return Err(IoError::Format(format!(
-                "safe worksheet row patch does not yet support changing the row's base style at row {}", row + 1
-            )));
+            return Err(IoError::Format(format!("safe worksheet row patch does not yet support changing the row's base style at row {}", row + 1)));
         }
         let row_number = row.saturating_add(1);
-        let data_start = result.find("<sheetData")
-            .ok_or_else(|| IoError::Xml("worksheet has no sheetData element".into()))?;
-        let data_tag_end = data_start + result[data_start..].find('>')
-            .ok_or_else(|| IoError::Xml("unterminated sheetData tag".into()))? + 1;
+        let data_start = result.find("<sheetData").ok_or_else(|| IoError::Xml("worksheet has no sheetData element".into()))?;
+        let data_tag_end = data_start + result[data_start..].find('>').ok_or_else(|| IoError::Xml("unterminated sheetData tag".into()))? + 1;
         let self_closing_data = result[data_start..data_tag_end].trim_end().ends_with("/>");
         let data_end = if self_closing_data {
             data_tag_end
         } else {
-            data_tag_end + result[data_tag_end..].find("</sheetData>")
-                .ok_or_else(|| IoError::Xml("sheetData has no closing tag".into()))?
+            data_tag_end + result[data_tag_end..].find("</sheetData>").ok_or_else(|| IoError::Xml("sheetData has no closing tag".into()))?
         };
 
         let mut position = data_tag_end;
@@ -1430,8 +1410,7 @@ fn patch_row_metadata(
                     position = row_start + 4;
                     continue;
                 }
-                let row_end = row_start + result[row_start..].find('>')
-                    .ok_or_else(|| IoError::Xml("unterminated row tag".into()))? + 1;
+                let row_end = row_start + result[row_start..].find('>').ok_or_else(|| IoError::Xml("unterminated row tag".into()))? + 1;
                 let xml_row = attr_value(&result[row_start..row_end], "r")
                     .and_then(|s| s.parse::<u32>().ok())
                     .ok_or_else(|| IoError::Format("worksheet row has no valid number".into()))?;
@@ -1448,11 +1427,7 @@ fn patch_row_metadata(
             }
         }
 
-        let mut tag = if let Some((start, end)) = existing {
-            result[start..end].to_string()
-        } else {
-            format!("<row r=\"{row_number}\"/>")
-        };
+        let mut tag = if let Some((start, end)) = existing { result[start..end].to_string() } else { format!("<row r=\"{row_number}\"/>") };
         for attr in ["ht", "customHeight", "hidden", "outlineLevel", "collapsed"] {
             tag = remove_attr(&tag, attr);
         }
@@ -1490,15 +1465,49 @@ fn patch_formula_cache(xml_cell: &str, cell_type: &str, value: &str) -> Result<S
     let tag_end = xml_cell.find('>').ok_or_else(|| IoError::Xml("cell start tag is not closed".into()))? + 1;
     let cache = format!("<v>{value}</v>");
     let mut out = xml_cell.to_string();
-    if let Some(start) = xml_cell.find("<v>") {
-        let end = start + xml_cell[start..].find("</v>")
-            .ok_or_else(|| IoError::Xml("formula cache has no closing </v>".into()))? + "</v>".len();
-        out.replace_range(start..end, &cache);
-    } else if let Some(start) = xml_cell.find("<v/>") {
-        out.replace_range(start..start + "<v/>".len(), &cache);
+    let mut reader = quick_xml::Reader::from_str(xml_cell);
+    let mut depth = 0usize;
+    let mut value_start = None;
+    let mut value_span = None;
+    let mut formula_end = None;
+    loop {
+        use quick_xml::events::Event;
+        let start = reader.buffer_position() as usize;
+        let event = reader.read_event().map_err(|error| IoError::Xml(error.to_string()))?;
+        let end = reader.buffer_position() as usize;
+        match event {
+            Event::Start(tag) => {
+                if depth == 1 && tag.name().as_ref() == b"v" {
+                    value_start = Some(start);
+                }
+                depth += 1;
+            }
+            Event::Empty(tag) if depth == 1 && tag.name().as_ref() == b"v" => {
+                value_span = Some(start..end);
+                break;
+            }
+            Event::Empty(tag) if depth == 1 && tag.name().as_ref() == b"f" => formula_end = Some(end),
+            Event::End(tag) => {
+                depth = depth.saturating_sub(1);
+                if depth == 1
+                    && tag.name().as_ref() == b"v"
+                    && let Some(start) = value_start
+                {
+                    value_span = Some(start..end);
+                    break;
+                }
+                if depth == 1 && tag.name().as_ref() == b"f" {
+                    formula_end = Some(end);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if let Some(span) = value_span {
+        out.replace_range(span, &cache);
     } else {
-        let insertion = xml_cell.rfind("</c>")
-            .ok_or_else(|| IoError::Format("formula cache cannot be added to a self-closing cell".into()))?;
+        let insertion = formula_end.ok_or_else(|| IoError::Format("formula cache requires a formula element".into()))?;
         out.insert_str(insertion, &cache);
     }
     let start = &xml_cell[..tag_end];
@@ -1522,11 +1531,7 @@ fn formula_cache_value(value: &Value) -> Option<(&'static str, String)> {
 /// Patch the sheet's merge list without rebuilding any unrelated OOXML parts.
 /// Excel stores these ranges outside sheetData, so a cell-only patch used to
 /// silently discard copied or newly merged areas.
-fn patch_merged_ranges(
-    source: &str,
-    before: &[gridcraft_core::RangeRef],
-    after: &[gridcraft_core::RangeRef],
-) -> Result<String, IoError> {
+fn patch_merged_ranges(source: &str, before: &[gridcraft_core::RangeRef], after: &[gridcraft_core::RangeRef]) -> Result<String, IoError> {
     if before == after {
         return Ok(source.to_string());
     }
@@ -1548,15 +1553,13 @@ fn patch_merged_ranges(
     let mut original_refs = BTreeSet::new();
     let mut location = None;
     if let Some(start) = source.find("<mergeCells") {
-        let start_end = start + source[start..]
-            .find('>')
-            .ok_or_else(|| IoError::Xml("unterminated mergeCells start tag".into()))? + 1;
+        let start_end = start + source[start..].find('>').ok_or_else(|| IoError::Xml("unterminated mergeCells start tag".into()))? + 1;
         let end = if source[start..start_end].trim_end().ends_with("/>") {
             start_end
         } else {
-            start_end + source[start_end..]
-                .find("</mergeCells>")
-                .ok_or_else(|| IoError::Xml("unterminated mergeCells element".into()))? + "</mergeCells>".len()
+            start_end
+                + source[start_end..].find("</mergeCells>").ok_or_else(|| IoError::Xml("unterminated mergeCells element".into()))?
+                + "</mergeCells>".len()
         };
 
         let merge_segment = &source[start..end];
@@ -1568,23 +1571,17 @@ fn patch_merged_ranges(
                 cursor = tag_start + "<mergeCell".len();
                 continue;
             }
-            let tag_end = tag_start + merge_segment[tag_start..]
-                .find('>')
-                .ok_or_else(|| IoError::Xml("unterminated mergeCell tag".into()))? + 1;
+            let tag_end = tag_start + merge_segment[tag_start..].find('>').ok_or_else(|| IoError::Xml("unterminated mergeCell tag".into()))? + 1;
             let tag = &merge_segment[tag_start..tag_end];
-            let reference = attr_value(tag, "ref")
-                .ok_or_else(|| IoError::Format("mergeCell has no ref".into()))?;
-            let range = gridcraft_core::RangeRef::parse(&reference)
-                .ok_or_else(|| IoError::Format(format!("invalid mergeCell ref {reference}")))?;
+            let reference = attr_value(tag, "ref").ok_or_else(|| IoError::Format("mergeCell has no ref".into()))?;
+            let range = gridcraft_core::RangeRef::parse(&reference).ok_or_else(|| IoError::Format(format!("invalid mergeCell ref {reference}")))?;
             original_refs.insert(range.a1());
             cursor = tag_end;
         }
         location = Some((start, end));
     }
     if original_refs != before_refs {
-        return Err(IoError::Format(
-            "original merged ranges do not match the imported workbook; refusing lossy merge rewrite".into(),
-        ));
+        return Err(IoError::Format("original merged ranges do not match the imported workbook; refusing lossy merge rewrite".into()));
     }
 
     let mut replacement = format!("<mergeCells count=\"{}\">", after.len());
@@ -1600,20 +1597,40 @@ fn patch_merged_ranges(
         // OOXML places mergeCells after sortState/customSheetViews, and
         // before conditionalFormatting/dataValidations/pageMargins/drawings.
         // Insert at the first following element with known later schema order.
-        let after_data = source.find("</sheetData>").map(|p| p + "</sheetData>".len())
+        let after_data = source
+            .find("</sheetData>")
+            .map(|p| p + "</sheetData>".len())
             .or_else(|| source.find("<sheetData").and_then(|p| source[p..].find('>').map(|end| p + end + 1)))
             .ok_or_else(|| IoError::Xml("worksheet has no sheetData element".into()))?;
         let after_tags = [
-            "<conditionalFormatting", "<dataValidations", "<hyperlinks",
-            "<printOptions", "<pageMargins", "<pageSetup", "<headerFooter",
-            "<rowBreaks", "<colBreaks", "<customProperties", "<cellWatches",
-            "<ignoredErrors", "<smartTags", "<drawing", "<legacyDrawing",
-            "<picture", "<oleObjects", "<controls", "<webPublishItems",
-            "<tableParts", "<extLst", "</worksheet>",
+            "<conditionalFormatting",
+            "<dataValidations",
+            "<hyperlinks",
+            "<printOptions",
+            "<pageMargins",
+            "<pageSetup",
+            "<headerFooter",
+            "<rowBreaks",
+            "<colBreaks",
+            "<customProperties",
+            "<cellWatches",
+            "<ignoredErrors",
+            "<smartTags",
+            "<drawing",
+            "<legacyDrawing",
+            "<picture",
+            "<oleObjects",
+            "<controls",
+            "<webPublishItems",
+            "<tableParts",
+            "<extLst",
+            "</worksheet>",
         ];
-        let insert_at = after_tags.iter().filter_map(|tag| {
-            source[after_data..].find(tag).map(|p| after_data + p)
-        }).min().ok_or_else(|| IoError::Xml("worksheet is missing a closing element".into()))?;
+        let insert_at = after_tags
+            .iter()
+            .filter_map(|tag| source[after_data..].find(tag).map(|p| after_data + p))
+            .min()
+            .ok_or_else(|| IoError::Xml("worksheet is missing a closing element".into()))?;
         result.insert_str(insert_at, &replacement);
     }
     Ok(result)
@@ -1631,10 +1648,9 @@ fn remove_calculation_chain(
     };
     let (directory, file) = crate::package::split_dir(workbook_part);
     let rels_part = if directory.is_empty() { format!("_rels/{file}.rels") } else { format!("{directory}/_rels/{file}.rels") };
-    for (part, element, attribute, value) in [
-        (rels_part.as_str(), "Relationship", "Id", chain.id.as_str()),
-        ("[Content_Types].xml", "Override", "PartName", chain.target.as_str()),
-    ] {
+    for (part, element, attribute, value) in
+        [(rels_part.as_str(), "Relationship", "Id", chain.id.as_str()), ("[Content_Types].xml", "Override", "PartName", chain.target.as_str())]
+    {
         let bytes = pkg.read(part)?.ok_or_else(|| IoError::Format(format!("missing package metadata {part}")))?;
         let mut reader = quick_xml::Reader::from_reader(bytes.as_slice());
         reader.config_mut().expand_empty_elements = true;
@@ -1674,11 +1690,7 @@ fn remove_calculation_chain(
     Ok(Some(normalize(&chain.target)))
 }
 
-fn rewrite_package(
-    original: &[u8],
-    replacements: &HashMap<String, Vec<u8>>,
-    removed: Option<&str>,
-) -> Result<Vec<u8>, IoError> {
+fn rewrite_package(original: &[u8], replacements: &HashMap<String, Vec<u8>>, removed: Option<&str>) -> Result<Vec<u8>, IoError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(original)).map_err(|error| IoError::Zip(error.to_string()))?;
     let mut out = ZipOut::new();
     let mut total = 0u64;
@@ -1722,9 +1734,7 @@ pub fn patch_xlsx_with_style_copies(
     dirty_cells: &[(usize, CellRef)],
     style_copies: &[(usize, CellRef, usize, CellRef)],
 ) -> Result<Vec<u8>, IoError> {
-    if dirty_cells.is_empty()
-        && base.sheets.iter().zip(&wb.sheets).all(|(a, b)| a.merges == b.merges && a.rows == b.rows)
-    {
+    if dirty_cells.is_empty() && base.sheets.iter().zip(&wb.sheets).all(|(a, b)| a.merges == b.merges && a.rows == b.rows) {
         return Ok(original.to_vec());
     }
 
@@ -1762,8 +1772,7 @@ pub fn patch_xlsx_with_style_copies(
     for (src_sheet, refs) in wanted {
         let Some(part) = sheet_parts.get(src_sheet) else { continue };
         let Some(bytes) = pkg.read(part)? else { continue };
-        let xml_text = std::str::from_utf8(&bytes)
-            .map_err(|_| IoError::Xml(format!("{part} is not UTF-8 XML")))?;
+        let xml_text = std::str::from_utf8(&bytes).map_err(|_| IoError::Xml(format!("{part} is not UTF-8 XML")))?;
         let bytes = xml_text.as_bytes();
         let mut pos = 0usize;
         while let Some(relative) = xml_text[pos..].find("<c") {
@@ -1773,8 +1782,7 @@ pub fn patch_xlsx_with_style_copies(
                 pos = start + 2;
                 continue;
             }
-            let end = start + xml_text[start..].find('>')
-                .ok_or_else(|| IoError::Xml("worksheet cell start tag is unterminated".into()))? + 1;
+            let end = start + xml_text[start..].find('>').ok_or_else(|| IoError::Xml("worksheet cell start tag is unterminated".into()))? + 1;
             let tag = &xml_text[start..end];
             if let Some(cell) = attr_value(tag, "r").and_then(|r| CellRef::parse(&r))
                 && refs.contains(&cell)
@@ -1792,10 +1800,11 @@ pub fn patch_xlsx_with_style_copies(
     for &(src_sheet, src_cell, dst_sheet, dst_cell) in style_copies {
         let source_style = base.sheet(src_sheet).and_then(|s| s.cell(src_cell)).map(|c| c.style);
         let target_style = wb.sheet(dst_sheet).and_then(|s| s.cell(dst_cell)).map(|c| c.style);
-        if source_style.is_some() && source_style == target_style {
-            if let Some(&xf) = source_xfs.get(&(src_sheet, src_cell)) {
-                exact_styles.insert((dst_sheet, dst_cell), xf);
-            }
+        if source_style.is_some()
+            && source_style == target_style
+            && let Some(&xf) = source_xfs.get(&(src_sheet, src_cell))
+        {
+            exact_styles.insert((dst_sheet, dst_cell), xf);
         }
     }
 
@@ -1811,9 +1820,7 @@ pub fn patch_xlsx_with_style_copies(
         dirty_by_sheet.entry(sheet_index).or_default().insert(cell_ref);
     }
     for sheet_index in 0..base.sheets.len().min(wb.sheets.len()) {
-        if base.sheet(sheet_index).map(|s| (&s.merges, &s.rows))
-            != wb.sheet(sheet_index).map(|s| (&s.merges, &s.rows))
-        {
+        if base.sheet(sheet_index).map(|s| (&s.merges, &s.rows)) != wb.sheet(sheet_index).map(|s| (&s.merges, &s.rows)) {
             dirty_by_sheet.entry(sheet_index).or_default();
         }
     }
@@ -1845,10 +1852,7 @@ pub fn patch_xlsx_with_style_copies(
 
         let mut edits = Vec::new();
         let mut new_cells = Vec::new();
-        let removed_rows: BTreeSet<u32> = refs.iter()
-            .filter(|cell| sheet.cell(**cell).is_none())
-            .map(|cell| cell.row)
-            .collect();
+        let removed_rows: BTreeSet<u32> = refs.iter().filter(|cell| sheet.cell(**cell).is_none()).map(|cell| cell.row).collect();
 
         for cell_ref in refs {
             let old_style = base_sheet.style_id(cell_ref);
@@ -1957,9 +1961,7 @@ pub fn patch_xlsx_with_style_copies(
                 // Undo follows a successful Save on a macro-enabled workbook.
                 // Refuse to erase raw XML that wasn't represented in the model.
                 if old_cell.is_none() {
-                    return Err(IoError::Format(format!(
-                        "cannot safely remove an unmodeled Excel cell at {}!{}", sheet.name, a1
-                    )));
+                    return Err(IoError::Format(format!("cannot safely remove an unmodeled Excel cell at {}!{}", sheet.name, a1)));
                 }
                 if attr_value(&text[start..start_tag_end], "t").as_deref() == Some("s") {
                     sst.count_delta -= 1;
@@ -2023,9 +2025,7 @@ pub fn patch_xlsx_with_style_copies(
         // that have actual content or row properties, but remove synthetic
         // wrappers that would otherwise expand Excel's used range.
         for row in removed_rows {
-            if sheet.rows.contains_key(&row)
-                || sheet.cells.row(row, 0, gridcraft_core::MAX_COLS - 1).next().is_some()
-            {
+            if sheet.rows.contains_key(&row) || sheet.cells.row(row, 0, gridcraft_core::MAX_COLS - 1).next().is_some() {
                 continue;
             }
             let number = row + 1;
@@ -2051,11 +2051,7 @@ pub fn patch_xlsx_with_style_copies(
         replacements.insert(normalize(part), patched);
     }
 
-    let removed_chain = if formulas_changed {
-        remove_calculation_chain(&mut pkg, &wb_part, &wb_rels, &mut replacements)?
-    } else {
-        None
-    };
+    let removed_chain = if formulas_changed { remove_calculation_chain(&mut pkg, &wb_part, &wb_rels, &mut replacements)? } else { None };
     rewrite_package(original, &replacements, removed_chain.as_deref())
 }
 
@@ -3312,20 +3308,15 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod shared_formula_edit_tests {
     use super::*;
-    use std::sync::Arc;
     use gridcraft_model::{Cell, Formula, Sheet};
+    use std::sync::Arc;
 
     fn formula_at(sheet: &mut Sheet, address: &str, formula: &str, value: f64) {
         let cell_ref = CellRef::parse(address).unwrap();
-        sheet.set_cell(cell_ref, Cell {
-            value: Value::Number(value),
-            formula: Some(Arc::new(Formula::new(formula))),
-            style: Default::default(),
-        });
+        sheet.set_cell(cell_ref, Cell { value: Value::Number(value), formula: Some(Arc::new(Formula::new(formula))), style: Default::default() });
     }
 
     #[test]
@@ -3356,7 +3347,6 @@ mod shared_formula_edit_tests {
     }
 }
 
-
 #[cfg(test)]
 mod exact_xf_copy_tests {
     use super::*;
@@ -3367,7 +3357,8 @@ mod exact_xf_copy_tests {
         // The source uses XF #2. XF #1 has the same modeled Style, so the
         // normalized style lookup alone would incorrectly choose XF #1.
         let styles = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font/><font><b/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1"/></cellXfs></styleSheet>"#;
-        let rels = r#"<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#;
+        let rels =
+            r#"<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>"#;
         let original = crate::tests::minimal(
             r#"<sheetData><row r="1"><c r="A1" s="2"><v>1</v></c><c r="B1"><v>2</v></c></row></sheetData>"#,
             &[("xl/styles.xml", styles), ("xl/preserved.xml", "<preserved>keep</preserved>")],
@@ -3410,7 +3401,6 @@ mod exact_xf_copy_tests {
     }
 }
 
-
 #[cfg(test)]
 mod merge_preservation_tests {
     use super::*;
@@ -3440,10 +3430,7 @@ mod merge_preservation_tests {
         assert!(xml.contains(r#"<mergeCells count="2">"#));
         assert!(xml.contains(r#"<mergeCell ref="A1:B1"/>"#));
         assert!(xml.contains(r#"<mergeCell ref="C4:D4"/>"#));
-        assert_eq!(
-            read_part(&patched, "xl/preserved.xml"),
-            read_part(&original, "xl/preserved.xml"),
-        );
+        assert_eq!(read_part(&patched, "xl/preserved.xml"), read_part(&original, "xl/preserved.xml"),);
         let (roundtrip, _) = crate::read_xlsx(&patched).unwrap();
         assert!(roundtrip.sheet(0).unwrap().merges.contains(&gridcraft_core::RangeRef::parse("C4:D4").unwrap()));
     }
@@ -3477,7 +3464,6 @@ mod merge_preservation_tests {
     }
 }
 
-
 #[cfg(test)]
 mod row_metadata_patch_tests {
     use super::*;
@@ -3495,17 +3481,12 @@ mod row_metadata_patch_tests {
         let original = crate::tests::minimal(
             r#"<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>"#,
             &[("xl/opaque.xml", "<opaque>preserved</opaque>")],
-            "", "",
+            "",
+            "",
         );
         let (before, _) = crate::read_xlsx(&original).unwrap();
         let mut after = before.clone();
-        after.sheet_mut(0).unwrap().rows.insert(
-            4,
-            gridcraft_model::LineInfo {
-                size: Some(45.5),
-                ..Default::default()
-            },
-        );
+        after.sheet_mut(0).unwrap().rows.insert(4, gridcraft_model::LineInfo { size: Some(45.5), ..Default::default() });
         let patched = patch_xlsx(&original, &before, &after, &[]).unwrap();
         let sheet = sheet_xml(&patched);
         assert!(sheet.contains(r#"<row r="5" ht="45.5" customHeight="1"/>"#), "{sheet}");
@@ -3517,16 +3498,11 @@ mod row_metadata_patch_tests {
 
     #[test]
     fn changing_existing_row_height_keeps_its_cell_contents() {
-        let original = crate::tests::minimal(
-            r#"<sheetData><row r="1" ht="18" customHeight="1"><c r="A1"><v>7</v></c></row></sheetData>"#,
-            &[], "", "",
-        );
+        let original =
+            crate::tests::minimal(r#"<sheetData><row r="1" ht="18" customHeight="1"><c r="A1"><v>7</v></c></row></sheetData>"#, &[], "", "");
         let (before, _) = crate::read_xlsx(&original).unwrap();
         let mut after = before.clone();
-        after.sheet_mut(0).unwrap().rows.insert(
-            0,
-            gridcraft_model::LineInfo {size:Some(24.0), hidden:true, ..Default::default()}
-        );
+        after.sheet_mut(0).unwrap().rows.insert(0, gridcraft_model::LineInfo { size: Some(24.0), hidden: true, ..Default::default() });
         let patched = patch_xlsx(&original, &before, &after, &[]).unwrap();
         let sheet = sheet_xml(&patched);
         assert!(sheet.contains(r#"ht="24""#), "{sheet}");
@@ -3539,16 +3515,12 @@ mod row_metadata_patch_tests {
         let original = crate::tests::minimal(r#"<sheetData/>"#, &[], "", "");
         let (before, _) = crate::read_xlsx(&original).unwrap();
         let mut after = before.clone();
-        after.sheet_mut(0).unwrap().rows.insert(
-            2,
-            gridcraft_model::LineInfo {size:Some(30.0), ..Default::default()},
-        );
+        after.sheet_mut(0).unwrap().rows.insert(2, gridcraft_model::LineInfo { size: Some(30.0), ..Default::default() });
         let patched = patch_xlsx(&original, &before, &after, &[]).unwrap();
         let sheet = sheet_xml(&patched);
         assert!(sheet.contains(r#"<sheetData><row r="3" ht="30" customHeight="1"/></sheetData>"#), "{sheet}");
     }
 }
-
 
 #[cfg(test)]
 mod cell_removal_roundtrip_tests {
@@ -3566,7 +3538,9 @@ mod cell_removal_roundtrip_tests {
     fn deleting_last_cell_removes_synthetic_row_instead_of_leaving_empty_style() {
         let original = crate::tests::minimal(
             r#"<sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData>"#,
-            &[("xl/opaque.xml", "<opaque>preserve</opaque>")], "", "",
+            &[("xl/opaque.xml", "<opaque>preserve</opaque>")],
+            "",
+            "",
         );
         let (base, _) = crate::read_xlsx(&original).unwrap();
         let mut after = base.clone();
@@ -3581,10 +3555,7 @@ mod cell_removal_roundtrip_tests {
 
     #[test]
     fn removing_one_of_two_cells_keeps_other_cell_and_row_intact() {
-        let original = crate::tests::minimal(
-            r#"<sheetData><row r="1"><c r="A1"><v>7</v></c><c r="B1"><v>8</v></c></row></sheetData>"#,
-            &[], "", "",
-        );
+        let original = crate::tests::minimal(r#"<sheetData><row r="1"><c r="A1"><v>7</v></c><c r="B1"><v>8</v></c></row></sheetData>"#, &[], "", "");
         let (base, _) = crate::read_xlsx(&original).unwrap();
         let mut after = base.clone();
         after.sheet_mut(0).unwrap().remove_cell(CellRef::parse("A1").unwrap());
@@ -3597,10 +3568,7 @@ mod cell_removal_roundtrip_tests {
 
     #[test]
     fn unmodeled_xml_cell_is_preserved_without_model_change() {
-        let original = crate::tests::minimal(
-            r#"<sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData>"#,
-            &[], "", "",
-        );
+        let original = crate::tests::minimal(r#"<sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData>"#, &[], "", "");
         let (mut base, _) = crate::read_xlsx(&original).unwrap();
         base.sheet_mut(0).unwrap().remove_cell(CellRef::parse("A1").unwrap());
         let after = base.clone();
@@ -3610,7 +3578,6 @@ mod cell_removal_roundtrip_tests {
         assert_eq!(worksheet(&patched), worksheet(&original));
     }
 }
-
 
 #[cfg(test)]
 mod formula_cache_preservation_tests {
@@ -3631,8 +3598,10 @@ mod formula_cache_preservation_tests {
         let content_types = "[Content_Types].xml";
         let original = crate::tests::minimal(
             r#"<sheetData><row r="1"><c r="A1"><f>1+1</f><v>2</v></c></row></sheetData>"#,
-            &[(chain_path, r#"<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="A1" i="1"/></calcChain>"#),
-              ("xl/opaque.xml", "<opaque>keep</opaque>")],
+            &[
+                (chain_path, r#"<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="A1" i="1"/></calcChain>"#),
+                ("xl/opaque.xml", "<opaque>keep</opaque>"),
+            ],
             r#"<Relationship Id="rIdCalc" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/>"#,
             "",
         );
@@ -3673,10 +3642,21 @@ mod formula_cache_preservation_tests {
     }
 
     #[test]
+    fn patches_only_the_direct_formula_cache() {
+        let empty = r#"<c r="A1"><f>1+1</f><v /><extLst><ext uri="extra"><v>opaque</v></ext></extLst></c>"#;
+        let absent = r#"<c r="A1"><f>1+1</f><extLst><ext uri="extra"><v>opaque</v></ext></extLst></c>"#;
+        let expected = r#"<c r="A1"><f>1+1</f><v>2</v><extLst><ext uri="extra"><v>opaque</v></ext></extLst></c>"#;
+        assert_eq!(patch_formula_cache(empty, "n", "2").unwrap(), expected);
+        assert_eq!(patch_formula_cache(absent, "n", "2").unwrap(), expected);
+    }
+
+    #[test]
     fn changed_dependent_formula_value_survives_excel_reopen() {
         let original = crate::tests::minimal(
             r#"<sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1"><f>A1*2</f><v>4</v></c></row></sheetData>"#,
-            &[("xl/opaque.xml", "<opaque>keep</opaque>")], "", "",
+            &[("xl/opaque.xml", "<opaque>keep</opaque>")],
+            "",
+            "",
         );
         let (base, _) = crate::read_xlsx(&original).unwrap();
         let mut updated = base.clone();
@@ -3694,7 +3674,9 @@ mod formula_cache_preservation_tests {
     fn updated_shared_formula_cache_keeps_original_master_and_child_markup() {
         let original = crate::tests::minimal(
             r#"<sheetData><row r="1"><c r="A1"><v>2</v></c><c r="C1"><f t="shared" si="7" ref="C1:C2">A1*2</f><v>4</v></c></row><row r="2"><c r="A2"><v>3</v></c><c r="C2"><f t="shared" si="7"/><v>6</v></c></row></sheetData>"#,
-            &[("xl/opaque.xml", "<opaque>keep</opaque>")], "", "",
+            &[("xl/opaque.xml", "<opaque>keep</opaque>")],
+            "",
+            "",
         );
         let (base, _) = crate::read_xlsx(&original).unwrap();
         let mut updated = base.clone();
@@ -3710,15 +3692,12 @@ mod formula_cache_preservation_tests {
 
     #[test]
     fn unsupported_recalculation_error_never_replaces_excel_cached_number() {
-        let original = crate::tests::minimal(
-            r#"<sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1"><f>A1*2</f><v>4</v></c></row></sheetData>"#,
-            &[], "", "",
-        );
+        let original =
+            crate::tests::minimal(r#"<sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1"><f>A1*2</f><v>4</v></c></row></sheetData>"#, &[], "", "");
         let (base, _) = crate::read_xlsx(&original).unwrap();
         let mut updated = base.clone();
         let b1 = CellRef::parse("B1").unwrap();
-        updated.sheet_mut(0).unwrap().cells.get_mut(b1).unwrap().value =
-            Value::Error(gridcraft_core::CellError::Name);
+        updated.sheet_mut(0).unwrap().cells.get_mut(b1).unwrap().value = Value::Error(gridcraft_core::CellError::Name);
         let patched = patch_xlsx(&original, &base, &updated, &[(0, b1)]).unwrap();
         assert_eq!(xml_sheet(&patched), xml_sheet(&original));
     }

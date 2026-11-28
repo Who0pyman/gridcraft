@@ -273,10 +273,7 @@ fn convert(args: &[String]) -> Result<(), String> {
     // Reuse the package-preserving save path for Excel files. Directly invoking
     // the full XLSX writer would silently discard VBA projects and unsupported
     // workbook components from imported macro-enabled files.
-    let bytes = if matches!(
-        gridcraft_engine::io::FileKind::from_path(out),
-        Some(gridcraft_engine::io::FileKind::Xlsx)
-    ) {
+    let bytes = if matches!(gridcraft_engine::io::FileKind::from_path(out), Some(gridcraft_engine::io::FileKind::Xlsx)) {
         let result = exec(&mut s, "file.save", json!({"path": out}))?;
         result["bytes"].as_u64().ok_or("save did not return an output size")? as usize
     } else {

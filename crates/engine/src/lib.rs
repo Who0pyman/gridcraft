@@ -326,16 +326,18 @@ impl Session {
         if let Err(why) = (spec.enabled)(self) {
             return Err(EngineError::Disabled(id.to_string(), why));
         }
-        let before = self.active().map(|d| (
-            d.uid,
-            d.wb.clone(),
-            d.selection.clone(),
-            d.xlsx_dirty_cells.clone(),
-            d.xlsx_style_copies.clone(),
-            d.xlsx_structural_edits.clone(),
-            d.xlsx_structural_dirty,
-            d.xlsx_epoch,
-        ));
+        let before = self.active().map(|d| {
+            (
+                d.uid,
+                d.wb.clone(),
+                d.selection.clone(),
+                d.xlsx_dirty_cells.clone(),
+                d.xlsx_style_copies.clone(),
+                d.xlsx_structural_edits.clone(),
+                d.xlsx_structural_dirty,
+                d.xlsx_epoch,
+            )
+        });
         let params = if params.is_null() { Json::Object(Default::default()) } else { params };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (spec.run)(self, &params)));
         let result = match result {
@@ -370,8 +372,7 @@ impl Session {
             && let Some(d) = self.docs.iter_mut().find(|d| d.uid == uid)
             && !Arc::ptr_eq(&d.wb, &wb)
         {
-            let structural_action = d.xlsx_structural_dirty != structural_dirty
-                || d.xlsx_structural_edits.len() != structural_edits.len();
+            let structural_action = d.xlsx_structural_dirty != structural_dirty || d.xlsx_structural_edits.len() != structural_edits.len();
             d.undo.push(HistoryEntry {
                 label: spec.label.trim_end_matches('…').to_string(),
                 wb,

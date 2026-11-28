@@ -393,8 +393,8 @@ impl SheetApp {
                 }
             }
             "saveAs" => {
-                let (title, extension) = self.session.active().map(|doc| (doc.display_title(), doc.excel_save_extension()))
-                    .unwrap_or_else(|| ("Book1".into(), "xlsx"));
+                let (title, extension) =
+                    self.session.active().map(|doc| (doc.display_title(), doc.excel_save_extension())).unwrap_or_else(|| ("Book1".into(), "xlsx"));
                 let stem = std::path::Path::new(&title).file_stem().and_then(|name| name.to_str()).unwrap_or("Book1");
                 if let Some(pick) = &self.services.pick_save {
                     if let Some(path) = pick(&format!("{stem}.{extension}")) {

@@ -67,11 +67,7 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     // Imported Excel workbooks already contain Excel-calculated caches.
     // Don't replace those values with GridCraft's results just by opening the file.
     let is_excel = !imported && matches!(sniffed, gridcraft_xlsx::Format::Xlsx);
-    let mut doc = if is_excel {
-        DocState::from_excel(wb, path, title)
-    } else {
-        DocState::new(wb, path, title)
-    };
+    let mut doc = if is_excel { DocState::from_excel(wb, path, title) } else { DocState::new(wb, path, title) };
     if is_excel {
         doc.xlsx_extension = gridcraft_xlsx::workbook_extension(&bytes)
             .map_err(|error| EngineError::Other(format!("Cannot determine the Excel format of {name}: {error}")))?

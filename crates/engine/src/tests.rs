@@ -1653,10 +1653,7 @@ fn macro_enabled_workbook_rejects_destructive_save_fallback() {
     // Any unsupported structural operation must be rejected, not converted into
     // a fresh workbook that would strip macros and external relationships.
     session.doc_mut().unwrap().xlsx_structural_dirty = true;
-    let err = session
-        .execute("file.save", json!({"path": "/tmp/gridcraft-macro-unsafe-safety-test.xlsm"}))
-        .unwrap_err()
-        .to_string();
+    let err = session.execute("file.save", json!({"path": "/tmp/gridcraft-macro-unsafe-safety-test.xlsm"})).unwrap_err().to_string();
     assert!(err.contains("NOT saved"), "{err}");
     assert!(err.contains("complete workbook rewrite"), "{err}");
 }
@@ -1671,10 +1668,7 @@ fn macro_enabled_workbook_cannot_be_disguised_as_xlsx() {
     let d = session.doc_mut().unwrap();
     d.original_xlsx = Some(payload);
     d.path = Some("mineral-title.xlsm".to_string());
-    let err = session
-        .execute("file.save", json!({"path": "/tmp/gridcraft-macro-unsafe-safety-test.xlsx"}))
-        .unwrap_err()
-        .to_string();
+    let err = session.execute("file.save", json!({"path": "/tmp/gridcraft-macro-unsafe-safety-test.xlsx"})).unwrap_err().to_string();
     assert!(err.contains("macro-enabled"), "{err}");
     assert!(err.contains("NOT saved"), "{err}");
 }
@@ -1689,13 +1683,9 @@ fn macro_enabled_workbook_rejects_unsafe_byte_export() {
     let d = session.doc_mut().unwrap();
     d.original_xlsx = Some(payload);
     d.path = Some("mineral-title.xlsm".to_string());
-    let err = session
-        .execute("file.saveBytes", json!({"format": "xlsx"}))
-        .unwrap_err()
-        .to_string();
+    let err = session.execute("file.saveBytes", json!({"format": "xlsx"})).unwrap_err().to_string();
     assert!(err.contains("NOT saved"), "{err}");
 }
-
 
 #[test]
 fn imported_xlsx_does_not_silently_drop_unmodelled_parts_on_full_rewrite() {
@@ -1709,10 +1699,7 @@ fn imported_xlsx_does_not_silently_drop_unmodelled_parts_on_full_rewrite() {
     d.path = Some("full-fidelity-title-template.xlsx".to_string());
     session.execute("cell.set", json!({"cell": "A1", "input": "ORGrid"})).unwrap();
     session.doc_mut().unwrap().xlsx_structural_dirty = true;
-    let err = session
-        .execute("file.save", json!({"path": "/tmp/gridcraft-xlsx-destructive-save-test.xlsx"}))
-        .unwrap_err()
-        .to_string();
+    let err = session.execute("file.save", json!({"path": "/tmp/gridcraft-xlsx-destructive-save-test.xlsx"})).unwrap_err().to_string();
     assert!(err.contains("NOT saved"), "{err}");
     assert!(err.contains("complete workbook rewrite"), "{err}");
 }
@@ -1734,10 +1721,7 @@ fn imported_title_workbook_rejects_unpatchable_noncell_changes() {
     changed.props.title = "Title ownership review".into();
     doc.wb = std::sync::Arc::new(changed);
 
-    let err = session
-        .execute("file.save", json!({"path": "/tmp/gridcraft-unpatchable-noncell-guard.xlsm"}))
-        .unwrap_err()
-        .to_string();
+    let err = session.execute("file.save", json!({"path": "/tmp/gridcraft-unpatchable-noncell-guard.xlsm"})).unwrap_err().to_string();
     assert!(err.contains("NOT saved"), "{err}");
     assert!(err.contains("cell-only package patch"), "{err}");
 }
@@ -1767,11 +1751,14 @@ fn excel_open_preserves_cached_formula_results_and_rebuilds_dependencies() {
     let b1 = CellRef::parse("B1").unwrap();
     let sh = wb.sheet_mut(0).unwrap();
     sh.set_value(a1, Value::Number(2.0));
-    sh.set_cell(b1, gridcraft_model::Cell {
-        value: Value::Number(999.0),
-        formula: Some(std::sync::Arc::new(gridcraft_model::Formula::new("A1+1"))),
-        style: Default::default(),
-    });
+    sh.set_cell(
+        b1,
+        gridcraft_model::Cell {
+            value: Value::Number(999.0),
+            formula: Some(std::sync::Arc::new(gridcraft_model::Formula::new("A1+1"))),
+            style: Default::default(),
+        },
+    );
 
     let excel = crate::DocState::from_excel(wb.clone(), Some("title.xlsm".into()), "title.xlsm".into());
     assert_eq!(excel.wb.active().unwrap().value(b1), Value::Number(999.0));
@@ -1899,7 +1886,6 @@ fn undoing_structural_edit_after_save_refuses_unverified_package_rewrite() {
     assert!(error.contains("NOT saved"), "{error}");
 }
 
-
 #[test]
 fn imported_excel_edit_persists_recalculated_numeric_formula_results() {
     use std::sync::Arc;
@@ -1907,17 +1893,25 @@ fn imported_excel_edit_persists_recalculated_numeric_formula_results() {
     let a1 = CellRef::parse("A1").unwrap();
     let b1 = CellRef::parse("B1").unwrap();
     original.sheet_mut(0).unwrap().set_value(a1, Value::Number(2.0));
-    original.sheet_mut(0).unwrap().set_cell(b1, gridcraft_model::Cell {
-        value: Value::Number(4.0),
-        formula: Some(Arc::new(gridcraft_model::Formula::new("A1*2"))),
-        style: Default::default(),
-    });
+    original.sheet_mut(0).unwrap().set_cell(
+        b1,
+        gridcraft_model::Cell {
+            value: Value::Number(4.0),
+            formula: Some(Arc::new(gridcraft_model::Formula::new("A1*2"))),
+            style: Default::default(),
+        },
+    );
     let bytes = gridcraft_xlsx::write_xlsx(&original).unwrap();
     let mut session = s();
-    session.execute("file.open", json!({
-        "name": "mineral-title.xlsx",
-        "base64": crate::io::base64_encode(&bytes)
-    })).unwrap();
+    session
+        .execute(
+            "file.open",
+            json!({
+                "name": "mineral-title.xlsx",
+                "base64": crate::io::base64_encode(&bytes)
+            }),
+        )
+        .unwrap();
     assert_eq!(v(&session, "B1"), Value::Number(4.0));
 
     session.execute("cell.set", json!({"cell": "A1", "input": "5"})).unwrap();
@@ -1962,10 +1956,13 @@ fn macro_enabled_workbook_format_uses_package_metadata_even_if_misnamed() {
         let mut data = Vec::new();
         part.read_to_end(&mut data).unwrap();
         if part.name() == "[Content_Types].xml" {
-            data = String::from_utf8(data).unwrap().replace(
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
-                "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
-            ).into_bytes();
+            data = String::from_utf8(data)
+                .unwrap()
+                .replace(
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+                    "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+                )
+                .into_bytes();
         }
         target.start_file(part.name(), zip::write::SimpleFileOptions::default()).unwrap();
         target.write_all(&data).unwrap();
