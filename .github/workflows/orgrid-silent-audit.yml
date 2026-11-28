@@ -50,6 +50,9 @@ jobs:
       - name: Verify independent external workbook link inspection
         shell: bash
         run: cargo test -p gridcraft-xlsx reads_external_target_and_sheet_names_without_mutating_source -- --nocapture
+      - name: Verify Excel well-map opacity and colored label regression tests
+        shell: bash
+        run: cargo test -p gridcraft-xlsx opacity_regression_tests -- --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true
