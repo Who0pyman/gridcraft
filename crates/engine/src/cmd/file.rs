@@ -255,7 +255,7 @@ fn external_links(s: &mut Session, _: &Json) -> Result<Json> {
     let doc = s.doc()?;
     let bytes = doc.original_xlsx.as_ref()
         .ok_or_else(|| EngineError::Other("External-link inspection requires an imported Excel workbook.".into()))?;
-    let links = gridcraft_xlsx::inspect_external_links(bytes)?;
+    let links = gridcraft_xlsx::inspect_external_links(bytes).map_err(|e| EngineError::Other(e.to_string()))?;
     Ok(json!({"links": links.iter().map(|link| json!({
         "index": link.index, "target": link.target,
         "sheets": link.sheets, "part": link.part
