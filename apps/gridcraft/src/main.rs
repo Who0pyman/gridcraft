@@ -114,7 +114,13 @@ fn save_prefs(app: &SheetApp) {
     }
 }
 
-fn services() -> Services {
+fn services(ctx: &egui::Context) -> Services {
+    #[cfg(not(target_os = "macos"))]
+    let _ = ctx;
+    #[cfg(target_os = "macos")]
+    let open_paths: gridcraft_ui_egui::PathInbox = Default::default();
+    #[cfg(target_os = "macos")]
+    let save_paths: gridcraft_ui_egui::SaveInbox = Default::default();
     // Keep the owner alive: X11/Wayland serve clipboard data from this handle.
     let mut clipboard: Option<arboard::Clipboard> = None;
     Services {
@@ -124,6 +130,35 @@ fn services() -> Services {
             }
             clipboard.as_mut().ok_or("clipboard unavailable")?.set_html(html, Some(text)).map_err(|e| e.to_string())
         })),
+        // Nonblocking AppKit panels: never enter runModal while winit owns its event handler.
+        // The answer is returned through a queue and consumed by SheetApp on another frame.
+        #[cfg(target_os = "macos")]
+        open_path_inbox: Some(open_paths.clone()),
+        #[cfg(target_os = "macos")]
+        open_async: Some(Box::new({
+            let wake = ctx.clone();
+            move || {
+                let inbox = open_paths.clone();
+                let wake = wake.clone();
+                std::thread::spawn(move || {
+                    let selected = pollster::block_on(
+                        rfd::AsyncFileDialog::new()
+                            .add_filter("Spreadsheets", &["xlsx", "xlsm", "xltx", "xltm", "xlsb", "ods", "csv", "tsv", "txt", "json"])
+                            .add_filter("Excel Workbook", &["xlsx", "xlsm", "xltx", "xltm"])
+                            .add_filter("Excel Binary Workbook (data import)", &["xlsb"])
+                            .add_filter("OpenDocument Spreadsheet (data import)", &["ods"])
+                            .add_filter("CSV", &["csv"])
+                            .pick_file(),
+                    );
+                    if let Some(file) = selected {
+                        inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push(file.path().to_string_lossy().into_owned());
+                    }
+                    wake.request_repaint();
+                });
+            }
+        })),
+        #[cfg(not(target_os = "macos"))]
         pick_open: Some(Box::new(|| {
             rfd::FileDialog::new()
                 .add_filter("Spreadsheets", &["xlsx", "xlsm", "xltx", "xltm", "xlsb", "ods", "csv", "tsv", "txt", "json"])
@@ -134,12 +169,68 @@ fn services() -> Services {
                 .pick_file()
                 .and_then(|p| p.to_str().map(str::to_string))
         })),
+        #[cfg(target_os = "macos")]
+        pick_picture_async: Some(Box::new({
+            let wake = ctx.clone();
+            move |inbox| {
+                let wake = wake.clone();
+                std::thread::spawn(move || {
+                    let file = pollster::block_on(
+                        rfd::AsyncFileDialog::new().add_filter("Pictures (PNG, JPEG)", &["png", "jpg", "jpeg"]).pick_file(),
+                    );
+                    if let Some(file) = file
+                        && let Ok(bytes) = std::fs::read(file.path())
+                    {
+                        let name = file.path().file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((name, bytes));
+                    }
+                    wake.request_repaint();
+                });
+            }
+        })),
+        #[cfg(not(target_os = "macos"))]
         pick_picture: Some(Box::new(|| {
             rfd::FileDialog::new()
                 .add_filter("Pictures (PNG, JPEG)", &["png", "jpg", "jpeg"])
                 .pick_file()
                 .and_then(|p| p.to_str().map(str::to_string))
         })),
+        #[cfg(target_os = "macos")]
+        save_path_inbox: Some(save_paths.clone()),
+        #[cfg(target_os = "macos")]
+        save_as_async: Some(Box::new({
+            let wake = ctx.clone();
+            move |suggested| {
+                let inbox = save_paths.clone();
+                let wake = wake.clone();
+                std::thread::spawn(move || {
+                    let extension = std::path::Path::new(&suggested)
+                        .extension().and_then(|ext| ext.to_str()).unwrap_or("xlsx").to_string();
+                    let label = match extension.as_str() {
+                        "xlsm" => "Excel Macro-Enabled Workbook (.xlsm)",
+                        "xltm" => "Excel Macro-Enabled Template (.xltm)",
+                        "xltx" => "Excel Template (.xltx)",
+                        "csv" => "CSV UTF-8 (.csv)",
+                        "html" => "Web Page (.html)",
+                        _ => "Excel Workbook (.xlsx)",
+                    };
+                    let selected = pollster::block_on(
+                        rfd::AsyncFileDialog::new()
+                            .set_file_name(&suggested)
+                            .add_filter(label, &[&extension])
+                            .add_filter("CSV UTF-8 (.csv)", &["csv"])
+                            .add_filter("Web Page (.html)", &["html"])
+                            .save_file(),
+                    );
+                    if let Some(file) = selected {
+                        inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push((file.path().to_string_lossy().into_owned(), extension));
+                    }
+                    wake.request_repaint();
+                });
+            }
+        })),
+        #[cfg(not(target_os = "macos"))]
         pick_save: Some(Box::new(|suggested: &str| {
             let file = std::path::Path::new(suggested);
             let extension = file.extension().and_then(|ext| ext.to_str()).unwrap_or("xlsx");
@@ -255,7 +346,7 @@ fn main() -> eframe::Result<()> {
     if session.documents().is_empty() {
         session.new_workbook();
     }
-    let mut app = SheetApp::new(session, services());
+    let mut app = SheetApp::new(session, Services::default());
     app.after_engine(); // Show warnings from files opened on the command line.
     let control_port = control_port;
     load_prefs(&mut app);
@@ -291,6 +382,7 @@ fn main() -> eframe::Result<()> {
         "GridCraft",
         options,
         Box::new(move |cc| {
+            app.services = services(&cc.egui_ctx);
             SheetApp::setup_context_for_language(&cc.egui_ctx, app.ui.dark, app.ui.language);
             if let Some(port) = control_port {
                 match control_server::start(port, cc.egui_ctx.clone()) {

@@ -105,7 +105,12 @@ pub struct SheetView {
 #[derive(Default)]
 pub struct Services {
     pub pick_open: Option<Box<dyn Fn() -> Option<String>>>,
+    /// File paths returned later by nonblocking native pickers.
+    pub open_path_inbox: Option<PathInbox>,
     pub pick_save: Option<Box<dyn Fn(&str) -> Option<String>>>,
+    pub save_as_async: Option<Box<dyn Fn(String)>>,
+    /// Save paths and the extension originally requested by the user.
+    pub save_path_inbox: Option<SaveInbox>,
     /// Native picture picker (PNG/JPEG), separate from workbook opening.
     pub pick_picture: Option<Box<dyn Fn() -> Option<String>>>,
     /// Browser picture picker. Each dialog owns its inbox, so canceled picks cannot
@@ -125,6 +130,8 @@ pub struct Services {
 
 /// Shared queue of files read asynchronously (browser file picker, drag and drop).
 pub type Inbox = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
+pub type PathInbox = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+pub type SaveInbox = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
 
 #[derive(Clone, Debug, Default)]
 pub struct Perf {
@@ -396,7 +403,9 @@ impl SheetApp {
                 let (title, extension) =
                     self.session.active().map(|doc| (doc.display_title(), doc.excel_save_extension())).unwrap_or_else(|| ("Book1".into(), "xlsx"));
                 let stem = std::path::Path::new(&title).file_stem().and_then(|name| name.to_str()).unwrap_or("Book1");
-                if let Some(pick) = &self.services.pick_save {
+                if let Some(start) = &self.services.save_as_async {
+                    start(format!("{stem}.{extension}"));
+                } else if let Some(pick) = &self.services.pick_save {
                     if let Some(path) = pick(&format!("{stem}.{extension}")) {
                         let path = if std::path::Path::new(&path).extension().is_none() { format!("{path}.{extension}") } else { path };
                         self.run_or_alert("file.save", json!({"path": path}));
@@ -574,6 +583,24 @@ impl SheetApp {
         }
         self.effective_dark = ctx.theme() == egui::Theme::Dark;
         control::poll(self, ctx);
+        // Native macOS file panels return on a later frame. Open paths directly,
+        // retaining their original file association instead of treating them as uploads.
+        let open_paths = self.services.open_path_inbox.as_ref()
+            .map(|i| std::mem::take(&mut *i.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+            .unwrap_or_default();
+        for path in open_paths {
+            self.open_path(&path);
+        }
+        let saves: Vec<(String, String)> = self.services.save_path_inbox.as_ref()
+            .map(|i| std::mem::take(&mut *i.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+            .unwrap_or_default();
+        for (mut path, extension) in saves {
+            if std::path::Path::new(&path).extension().is_none() {
+                path.push('.');
+                path.push_str(&extension);
+            }
+            self.run_or_alert("file.save", json!({"path": path}));
+        }
         // Files read asynchronously (web file picker, dropped files).
         let arrived: Vec<(String, Vec<u8>)> = self
             .services

@@ -89,3 +89,38 @@ fn export_as_pdf_is_delivered_as_a_download() {
     assert!(got[0].0.ends_with(".pdf"));
     assert!(got[0].1.starts_with(b"%PDF-"));
 }
+
+
+// The macOS Open and Save panels are asynchronous. Their answer must be applied
+// on a later frame, retaining the opened file's path and save target.
+#[test]
+fn delayed_native_picker_results_open_and_save_on_next_frame() {
+    let open_paths: gridcraft_ui_egui::PathInbox = Default::default();
+    let save_paths: gridcraft_ui_egui::SaveInbox = Default::default();
+    let opened = open_paths.clone();
+    let saved = save_paths.clone();
+    let mut h = harness(Services {
+        open_async: Some(Box::new(|| {})),
+        open_path_inbox: Some(open_paths),
+        save_as_async: Some(Box::new(|_| {})),
+        save_path_inbox: Some(save_paths),
+        ..Default::default()
+    });
+    let folder = std::env::temp_dir();
+    let marker = format!("gridcraft-native-picker-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+    let source = folder.join(format!("{marker}-source.xlsx"));
+    let target = folder.join(format!("{marker}-saved.xlsx"));
+    let bytes = gridcraft_engine::io::save_bytes(&h.state().session.active().unwrap().wb,
+        source.to_str().unwrap()).unwrap();
+    std::fs::write(&source, bytes).unwrap();
+    opened.lock().unwrap().push(source.to_string_lossy().into_owned());
+    h.run_steps(2);
+    assert_eq!(h.state().session.active().unwrap().path.as_deref(),
+        source.to_str(), "delayed Open must retain the workbook source");
+    saved.lock().unwrap().push((target.to_string_lossy().into_owned(), "xlsx".to_string()));
+    h.run_steps(2);
+    assert!(target.exists(), "delayed Save As must write the workbook");
+    std::fs::remove_file(source).unwrap();
+    std::fs::remove_file(target).unwrap();
+}
