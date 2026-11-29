@@ -265,7 +265,7 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
             }
         }
         if !sp.text.is_empty() && !app.editing_text_box(sp.id) {
-            let job = if sp.rich_runs.is_empty() {
+            let mut job = if sp.rich_runs.is_empty() {
                 egui::text::LayoutJob::simple(
                     sp.text.clone(),
                     FontId::new(14.0 * geo.z, egui::FontFamily::Name(theme::CELL.into())),
