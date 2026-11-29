@@ -1,0 +1,66 @@
+name: GridCraft Windows x64 Preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [chatgpt/orgrid-silent-ci-20261126]
+    paths:
+      - '.github/workflows/windows-preview.yml'
+      - 'packaging/windows/**'
+      - 'apps/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gridcraft-windows-preview
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Build MSI and portable; test Windows executable and install
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      GRIDCRAFT_REQUIRE_WINRES: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64-preview
+      - name: Test Windows graphics startup configuration
+        shell: pwsh
+        run: |
+          cargo test --locked -p gridcraft --bin gridcraft graphics::tests -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'Windows graphics test failed' }
+      - name: Install WiX v5
+        shell: pwsh
+        run: |
+          dotnet tool install --tool-path "$env:RUNNER_TEMP\wix" wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
+          "$env:RUNNER_TEMP\wix" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Build and package actual Windows x64 executables
+        shell: pwsh
+        run: ./packaging/windows/package.ps1 -Arch x64
+      - name: Test Windows ZIP, MSI, startup and Excel roundtrip
+        shell: pwsh
+        run: ./packaging/windows/preview-smoke.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gridcraft-windows-x64-installer-and-portable
+          path: |
+            dist/release/*.msi
+            dist/release/*portable.zip
+            dist/release/BUILD-INFO.txt
+          if-no-files-found: warn
+          retention-days: 14
