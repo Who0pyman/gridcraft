@@ -29,8 +29,10 @@ foreach ($exe in 'gridcraft.exe','gridcraft-cli.exe') {
   if (-not $found) { throw "Portable ZIP did not contain $exe" }
 }
 
-& $Gui --version
-Verify-Exit 'Windows GUI --version'
+# GUI-subsystem executables do not reliably update PowerShell LASTEXITCODE.
+# Query the actual process result so the smoke test cannot fail falsely.
+$versionProcess = Start-Process -FilePath $Gui -ArgumentList '--version' -Wait -PassThru
+if ($versionProcess.ExitCode -ne 0) { throw "Windows GUI --version failed: $($versionProcess.ExitCode)" }
 & $Cli --version
 Verify-Exit 'Windows CLI --version'
 
