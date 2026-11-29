@@ -230,6 +230,7 @@ mod tests {
             kind: ShapeKind::TextBox,
             anchor: Anchor { cell: CellRef::new(2, 1), dx: 0.0, dy: 0.0, width: 64.0, height: 20.0, mode: AnchorMode::MoveOnly },
             fill: Color::Auto, fill_opacity: 1.0, line: Color::Auto, text: "Well".into(), rich_runs: vec![],
+            text_hcenter: false, text_vcenter: false,
         };
         before.sheet_mut(0).unwrap().shapes.push(shape);
         let mut after = before.clone();
