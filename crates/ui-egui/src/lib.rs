@@ -369,7 +369,22 @@ impl SheetApp {
         for req in self.session.take_ui_requests() {
             match req {
                 UiRequest::Dialog(name, params) => self.open_dialog(&name, params),
-                UiRequest::Message(m) => self.message = Some(("GridCraft".into(), m)),
+                UiRequest::Message(m) => {
+                    // Known, expected capability notices must not interrupt every
+                    // opening of a trusted XLSM. Preserve real import problems as
+                    // blocking messages. The original warning remains in the
+                    // file.open result and Excel features still require Excel.
+                    const VBA: &str = "VBA macros cannot run in GridCraft.";
+                    const LINKS: &str = "External workbook links cannot be refreshed or recalculated in GridCraft.";
+                    let notes: Vec<&str> = m.split("\n\n").filter(|x| !x.trim().is_empty()).collect();
+                    let only_capability_notes = !notes.is_empty()
+                        && notes.iter().all(|x| x.starts_with(VBA) || x.starts_with(LINKS));
+                    if only_capability_notes {
+                        self.toast = Some(("Excel workbook opened. VBA execution and external-link refresh require Microsoft Excel.".into(), now_ms()));
+                    } else {
+                        self.message = Some(("GridCraft".into(), m));
+                    }
+                },
                 UiRequest::EditCell(text) => {
                     let text = text.map(|text| {
                         self.session

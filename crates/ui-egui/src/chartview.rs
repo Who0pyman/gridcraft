@@ -288,8 +288,18 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
                 }
                 job
             };
+            // Excel DrawingML's <a:pPr algn="ctr"/> and <a:bodyPr
+            // anchor="ctr"/> are distinct. Preserve both for plats with
+            // centered LOT / TRACT labels; Well Data text remains top-aligned.
+            if sp.text_hcenter {
+                job.halign = egui::Align::Center;
+            }
             let g = p.layout_job(job);
-            let pos = if sp.kind == ShapeKind::TextBox { r.min + vec2(4.0, 4.0) } else { r.center() - g.size() / 2.0 };
+            let pos = if sp.kind == ShapeKind::TextBox {
+                pos2(r.left() + 4.0, if sp.text_vcenter { r.center().y - g.size().y / 2.0 } else { r.top() + 4.0 })
+            } else {
+                r.center() - g.size() / 2.0
+            };
             p.galley(pos, g, Color32::BLACK);
         }
         if sp.kind == ShapeKind::TextBox && app.selected_chart == Some(sp.id) {

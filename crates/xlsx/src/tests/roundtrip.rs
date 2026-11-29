@@ -261,6 +261,8 @@ fn sample() -> Workbook {
         fill_opacity: 1.0,
         text: "Hi\nthere".into(),
         rich_runs: Vec::new(),
+        text_hcenter: false,
+        text_vcenter: false,
     });
     s.shapes.push(Shape {
         id: 12,
@@ -271,6 +273,8 @@ fn sample() -> Workbook {
         fill_opacity: 1.0,
         text: String::new(),
         rich_runs: Vec::new(),
+        text_hcenter: false,
+        text_vcenter: false,
     });
     s.shapes.push(Shape {
         id: 13,
@@ -281,6 +285,8 @@ fn sample() -> Workbook {
         fill_opacity: 1.0,
         text: "box".into(),
         rich_runs: Vec::new(),
+        text_hcenter: false,
+        text_vcenter: false,
     });
     let base_chart = Chart {
         id: 20,

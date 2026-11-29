@@ -238,7 +238,20 @@ fn read_shape(obj: &El, anchor: Anchor) -> Option<Shape> {
         }
     }
     let text = rich_runs.iter().map(|run| run.text.as_str()).collect::<String>();
-    Some(Shape { id: 0, kind, anchor, fill, fill_opacity, line, text, rich_runs })
+    let text_vcenter = obj.child("txBody")
+        .and_then(|b| b.child("bodyPr"))
+        .and_then(|p| p.attr("anchor"))
+        .is_some_and(|a| a == "ctr");
+    let text_hcenter = obj.child("txBody")
+        .is_some_and(|body| {
+            let mut count = 0;
+            let all_centered = body.kids("p").all(|p| {
+                count += 1;
+                p.child("pPr").and_then(|pr| pr.attr("algn")) == Some("ctr")
+            });
+            count > 0 && all_centered
+        });
+    Some(Shape { id: 0, kind, anchor, fill, fill_opacity, line, text, rich_runs, text_hcenter, text_vcenter })
 }
 
 /// DrawingML alpha is stored as 0..100000, not as a cell-style transparency.
@@ -475,6 +488,22 @@ mod opacity_regression_tests {
         assert_eq!(sh.rich_runs[0].color, Color::Rgb(0xFF0000));
         assert!((sh.rich_runs[0].size_pt - 7.0).abs() < 0.001);
         assert!(sh.rich_runs[0].bold);
+        assert!(!sh.text_hcenter && !sh.text_vcenter);
+    }
+    #[test]
+    fn imports_centered_plat_tract_labels_without_changing_the_words() {
+        let xml = crate::xml::parse(br#"<sp>
+            <nvSpPr><cNvSpPr txBox="1"/></nvSpPr>
+            <spPr><prstGeom prst="rect"/></spPr>
+            <txBody><bodyPr anchor="ctr"/>
+                <p><pPr algn="ctr"/><r><rPr sz="1000"/><t>LOT 4</t></r></p>
+                <p><pPr algn="ctr"/><r><rPr sz="800"/><t>(38.00 ac)</t></r></p>
+            </txBody>
+        </sp>"#).unwrap();
+        let sh = read_shape(&xml, Anchor::default()).unwrap();
+        assert!(sh.text_hcenter);
+        assert!(sh.text_vcenter);
+        assert_eq!(sh.text, "LOT 4\n(38.00 ac)");
     }
 
 

@@ -444,6 +444,12 @@ pub struct Shape {
     /// Rich label styling from Excel drawing runs; empty for native/plain text boxes.
     #[serde(default)]
     pub rich_runs: Vec<ShapeTextRun>,
+    /// Center imported DrawingML text horizontally (paragraph algn="ctr").
+    #[serde(default)]
+    pub text_hcenter: bool,
+    /// Center imported DrawingML text vertically (bodyPr anchor="ctr").
+    #[serde(default)]
+    pub text_vcenter: bool,
 }
 
 fn opaque_shape_fill() -> f32 { 1.0 }

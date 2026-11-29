@@ -888,6 +888,8 @@ fn insert_shape(s: &mut Session, p: &Json) -> Result<Json> {
         line,
         text: str_param(p, "text").unwrap_or("").into(),
         rich_runs: Vec::new(),
+        text_hcenter: false,
+        text_vcenter: false,
     };
     let sheet = d.wb.active_sheet;
     edit(s, |cx| {
@@ -1317,6 +1319,8 @@ fn insert_icon(s: &mut Session, p: &Json) -> Result<Json> {
         line: Color::Auto,
         text: name,
         rich_runs: Vec::new(),
+        text_hcenter: false,
+        text_vcenter: false,
     };
     let sheet = d.wb.active_sheet;
     edit(s, |cx| {
