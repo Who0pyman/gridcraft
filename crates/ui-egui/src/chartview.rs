@@ -200,8 +200,37 @@ fn shape_outline(kind: ShapeKind, line: Color, wb: &Workbook) -> Stroke {
 
 static TEXTURES: std::sync::LazyLock<Mutex<HashMap<(u32, usize), egui::TextureHandle>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Excel draws later DrawingML objects over earlier ones. Imported objects
+/// receive increasing IDs in source order, regardless of object category.
+#[derive(Clone, Copy)]
+enum DrawObject<'a> {
+    Shape(&'a gridcraft_engine::model::Shape),
+    Image(&'a gridcraft_engine::model::Image),
+    Chart(&'a gridcraft_engine::model::Chart),
+}
+
+impl DrawObject<'_> {
+    fn id(self) -> u32 {
+        match self {
+            DrawObject::Shape(o) => o.id,
+            DrawObject::Image(o) => o.id,
+            DrawObject::Chart(o) => o.id,
+        }
+    }
+}
+fn objects_in_excel_order(sh: &Sheet) -> Vec<DrawObject<'_>> {
+    let mut objects = Vec::with_capacity(sh.shapes.len() + sh.images.len() + sh.charts.len());
+    objects.extend(sh.shapes.iter().map(DrawObject::Shape));
+    objects.extend(sh.images.iter().map(DrawObject::Image));
+    objects.extend(sh.charts.iter().map(DrawObject::Chart));
+    objects.sort_by_key(|object| object.id());
+    objects
+}
+
 pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: usize, sh: &Sheet) {
-    for sp in &sh.shapes {
+    for object in objects_in_excel_order(sh) {
+        match object {
+            DrawObject::Shape(sp) => {
         let r = anchor_rect(geo, sh, &sp.anchor);
         if !r.intersects(p.clip_rect()) {
             continue;
@@ -305,8 +334,9 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
         if sp.kind == ShapeKind::TextBox && app.selected_chart == Some(sp.id) {
             selection_frame(p, r);
         }
-    }
-    for im in &sh.images {
+
+            }
+            DrawObject::Image(im) => {
         let r = anchor_rect(geo, sh, &im.anchor);
         if !r.intersects(p.clip_rect()) {
             continue;
@@ -330,8 +360,9 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
         if app.selected_chart == Some(im.id) {
             selection_frame(p, r);
         }
-    }
-    for ch in &sh.charts {
+
+            }
+            DrawObject::Chart(ch) => {
         let r = anchor_rect(geo, sh, &ch.anchor);
         if !r.intersects(p.clip_rect()) {
             continue;
@@ -355,6 +386,9 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
                 }
             }
         }
+
+            }
+        }
     }
 }
 
@@ -370,22 +404,16 @@ fn selection_frame(p: &Painter, r: Rect) {
 /// The topmost object under `p`: (kind, id, rect).
 pub fn hit(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option<(&'static str, u32, Rect)> {
     let _ = app;
-    for ch in sh.charts.iter().rev() {
-        let r = anchor_rect(geo, sh, &ch.anchor);
-        if r.expand(4.0).contains(p) && geo.cells.contains(p) {
-            return Some(("chart", ch.id, r));
-        }
-    }
-    for im in sh.images.iter().rev() {
-        let r = anchor_rect(geo, sh, &im.anchor);
-        if r.contains(p) && geo.cells.contains(p) {
-            return Some(("image", im.id, r));
-        }
-    }
-    for s in sh.shapes.iter().rev() {
-        let r = anchor_rect(geo, sh, &s.anchor);
-        if r.expand(3.0).contains(p) && geo.cells.contains(p) {
-            return Some(("shape", s.id, r));
+    // Hit-testing follows the exact reverse of the paint order, not categories.
+    for object in objects_in_excel_order(sh).into_iter().rev() {
+        let (kind, id, rect) = match object {
+            DrawObject::Chart(ch) => ("chart", ch.id, anchor_rect(geo, sh, &ch.anchor)),
+            DrawObject::Image(im) => ("image", im.id, anchor_rect(geo, sh, &im.anchor)),
+            DrawObject::Shape(sp) => ("shape", sp.id, anchor_rect(geo, sh, &sp.anchor)),
+        };
+        let extra = if kind == "chart" { 4.0 } else if kind == "shape" { 3.0 } else { 0.0 };
+        if rect.expand(extra).contains(p) && geo.cells.contains(p) {
+            return Some((kind, id, rect));
         }
     }
     None
@@ -395,6 +423,26 @@ pub fn hit(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option<(&'static s
 mod rendering_regressions {
     use super::*;
 
+
+    #[test]
+    fn excel_pictures_underneath_plat_labels_keep_their_drawing_order() {
+        use gridcraft_engine::model::{Anchor, Image, Shape};
+        let mut sheet = Sheet::new("Plat");
+        sheet.shapes.push(Shape {
+            id: 12, kind: ShapeKind::TextBox, anchor: Anchor::default(),
+            fill: Color::Auto, fill_opacity: 1.0, line: Color::Auto,
+            text: "LOT 4".into(), rich_runs: Vec::new(),
+            text_hcenter: true, text_vcenter: true,
+        });
+        sheet.images.push(Image {
+            id: 11, anchor: Anchor::default(), data: Vec::new(),
+            mime: "image/png".into(), alt: String::new(),
+        });
+        let ordered = objects_in_excel_order(&sheet);
+        assert_eq!(ordered.iter().map(|o| o.id()).collect::<Vec<_>>(), vec![11, 12]);
+        assert!(matches!(ordered[0], DrawObject::Image(_)));
+        assert!(matches!(ordered[1], DrawObject::Shape(_)));
+    }
     #[test]
     fn excel_plat_textboxes_do_not_gain_fake_borders() {
         let wb = Workbook::new();
