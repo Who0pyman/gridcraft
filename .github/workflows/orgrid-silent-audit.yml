@@ -53,6 +53,9 @@ jobs:
       - name: Verify Excel well-map opacity and colored label regression tests
         shell: bash
         run: cargo test -p gridcraft-xlsx opacity_regression_tests -- --nocapture
+      - name: Verify Excel picture and shape source stacking order
+        shell: bash
+        run: cargo test -p gridcraft-ui-egui --lib excel_pictures_underneath_plat_labels_keep_their_drawing_order -- --nocapture
       - name: Verify macro-preserving Excel drawing object saves
         shell: bash
         run: cargo test -p gridcraft-xlsx object_patch::tests -- --nocapture
