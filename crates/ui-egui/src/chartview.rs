@@ -200,6 +200,17 @@ fn shape_outline(kind: ShapeKind, line: Color, wb: &Workbook) -> Stroke {
 
 static TEXTURES: std::sync::LazyLock<Mutex<HashMap<(u32, usize), egui::TextureHandle>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Position rendered text using the imported DrawingML anchor rectangle.
+/// The label's anchor must remain untouched when opening an Excel workbook.
+fn drawing_text_position(rect: Rect, galley: egui::Vec2, textbox: bool, centered_h: bool, centered_v: bool) -> Pos2 {
+    if !textbox {
+        return rect.center() - galley / 2.0;
+    }
+    let x = if centered_h { rect.center().x - galley.x / 2.0 } else { rect.left() + 4.0 };
+    let y = if centered_v { rect.center().y - galley.y / 2.0 } else { rect.top() + 4.0 };
+    pos2(x, y)
+}
+
 /// Excel draws later DrawingML objects over earlier ones. Imported objects
 /// receive increasing IDs in source order, regardless of object category.
 #[derive(Clone, Copy)]
@@ -324,11 +335,15 @@ pub fn paint_objects(app: &SheetApp, p: &Painter, geo: &Geo, wb: &Workbook, si: 
                 job.halign = egui::Align::Center;
             }
             let g = p.layout_job(job);
-            let pos = if sp.kind == ShapeKind::TextBox {
-                pos2(r.left() + 4.0, if sp.text_vcenter { r.center().y - g.size().y / 2.0 } else { r.top() + 4.0 })
-            } else {
-                r.center() - g.size() / 2.0
-            };
+            // Paragraph alignment alone centers text *within the galley*.
+            // The galley itself was always pinned to the left of its text
+            // box, shifting every centered Excel lot/tract label sideways.
+            // Place the galley from DrawingML's box center as well.
+            let pos = drawing_text_position(
+                r, g.size(),
+                sp.kind == ShapeKind::TextBox,
+                sp.text_hcenter, sp.text_vcenter,
+            );
             p.galley(pos, g, Color32::BLACK);
         }
         if sp.kind == ShapeKind::TextBox && app.selected_chart == Some(sp.id) {
@@ -423,6 +438,20 @@ pub fn hit(app: &SheetApp, geo: &Geo, sh: &Sheet, p: Pos2) -> Option<(&'static s
 mod rendering_regressions {
     use super::*;
 
+
+    #[test]
+    fn centered_plat_text_is_positioned_at_original_excel_anchor_center() {
+        // Actual Plat oneCellAnchor: col=0, colOff=209550 EMU (22px),
+        // extent cx=1924050 EMU (202px). Lot 4 must be centered at x=123,
+        // not drawn against its box's x=22 left edge.
+        let bbox = Rect::from_min_size(pos2(22.0, 100.0), vec2(202.0, 85.0));
+        let text = vec2(65.0, 33.0);
+        let position = drawing_text_position(bbox, text, true, true, true);
+        assert!((position.x + text.x / 2.0 - 123.0).abs() < 0.01);
+        assert!((position.y + text.y / 2.0 - bbox.center().y).abs() < 0.01);
+        let top_left = drawing_text_position(bbox, text, true, false, false);
+        assert_eq!(top_left, pos2(26.0, 104.0));
+    }
 
     #[test]
     fn excel_pictures_underneath_plat_labels_keep_their_drawing_order() {
