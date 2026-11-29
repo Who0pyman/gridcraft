@@ -1,0 +1,98 @@
+name: GridCraft Windows Prebuilt Validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [chatgpt/orgrid-silent-ci-20261126]
+    paths:
+      - '.github/workflows/windows-prebuilt-validation.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows-validation:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gridcraft-windows-x64-installer-and-portable
+          run-id: 46273845844
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Test the actual prebuilt Windows binaries, Excel and MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-StrictMode -Version Latest
+          if ($env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires a disposable Windows runner' }
+          $msi = (Get-ChildItem dist -Filter *.msi | Select-Object -First 1).FullName
+          $zip = (Get-ChildItem dist -Filter *portable.zip | Select-Object -First 1).FullName
+          $portable = Join-Path $env:RUNNER_TEMP 'gridcraft-portable'
+          Expand-Archive $zip -DestinationPath $portable -Force
+          $gui = (Get-ChildItem $portable -Recurse -Filter gridcraft.exe | Select-Object -First 1).FullName
+          $cli = (Get-ChildItem $portable -Recurse -Filter gridcraft-cli.exe | Select-Object -First 1).FullName
+          if (-not $gui -or -not $cli) { throw 'Portable Windows executables missing' }
+          # Windows GUI-subsystem programs do not update PowerShell LASTEXITCODE.
+          $version = Start-Process -FilePath $gui -ArgumentList '--version' -PassThru -Wait
+          if ($version.ExitCode -ne 0) { throw "Windows GUI version command failed: $($version.ExitCode)" }
+          & $cli --version
+          if ($LASTEXITCODE -ne 0) { throw 'Windows CLI version failed' }
+          $book = Join-Path $env:RUNNER_TEMP 'gridcraft-roundtrip.xlsx'
+          & $cli run --cmd 'cell.set={"cell":"A1","input":"Windows"}' --cmd 'cell.set={"cell":"B1","input":"=2+3"}' --out $book
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $book)) { throw 'Windows XLSX writing failed' }
+          & $cli info $book
+          if ($LASTEXITCODE -ne 0) { throw 'Windows XLSX reopening failed' }
+          $result = (& $cli cat $book --range A1:B1 --csv) | Out-String
+          if ($LASTEXITCODE -ne 0 -or $result -notmatch 'Windows') { throw "XLSX data was not preserved: $result" }
+          Write-Host "PASS Windows XLSX write/reopen: $($result.Trim())"
+          $installed = $false
+          $process = $null
+          try {
+            $log = Join-Path $env:RUNNER_TEMP 'gridcraft-install.log'
+            $args = @('/i', ('"' + $msi + '"'), '/qn', '/norestart', '/l*v', ('"' + $log + '"'))
+            $install = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
+            if ($install.ExitCode -ne 0) {
+              if (Test-Path $log) { Get-Content $log -Tail 75 }
+              throw "MSI install failed: $($install.ExitCode)"
+            }
+            $installed = $true
+            $dir = Join-Path $env:ProgramFiles 'GridCraft'
+            $app = Join-Path $dir 'gridcraft.exe'
+            $installedCli = Join-Path $dir 'gridcraft-cli.exe'
+            if (-not (Test-Path $app) -or -not (Test-Path $installedCli)) { throw 'MSI omitted an executable' }
+            $openWith = (Get-Item 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Classes\GridCraft.Workbook\shell\open\command').GetValue('')
+            if ($openWith -notmatch 'gridcraft.exe') { throw "Missing Excel Open With handler: $openWith" }
+            Write-Host 'PASS MSI install and Excel Open With registry'
+            $env:GRIDCRAFT_NO_PREFS = '1'
+            $env:WGPU_BACKEND = 'dx12'
+            $port = 17864
+            $process = Start-Process -FilePath $app -ArgumentList @('--control', "$port") -PassThru
+            $ready = $false
+            for ($attempt=0; $attempt -lt 35; $attempt++) {
+              if ($process.HasExited) { throw "Windows GUI exited during launch: $($process.ExitCode)" }
+              Start-Sleep -Seconds 1
+              $client = [System.Net.Sockets.TcpClient]::new()
+              try {
+                $async = $client.BeginConnect('127.0.0.1', $port, $null, $null)
+                if ($async.AsyncWaitHandle.WaitOne(400)) {
+                  $client.EndConnect($async)
+                  $ready = $true
+                  break
+                }
+              } catch { } finally { $client.Dispose() }
+            }
+            if (-not $ready) { throw 'Windows UI did not start its local control server' }
+            $reply = (& $installedCli send $port document.inspect '{}') | Out-String
+            if ($LASTEXITCODE -ne 0 -or $reply -notmatch 'sheets') { throw "Desktop workbook inspection failed: $reply" }
+            Write-Host 'PASS installed Windows GUI launches and responds to workbook control'
+          } finally {
+            if ($null -ne $process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            if ($installed) {
+              $uninstall = Start-Process msiexec.exe -ArgumentList @('/x', ('"' + $msi + '"'), '/qn', '/norestart') -Wait -PassThru
+              if ($uninstall.ExitCode -ne 0) { Write-Warning "MSI cleanup returned $($uninstall.ExitCode)" }
+            }
+          }
+          Write-Host 'PASS Windows x64 installation, GUI, Excel import/export'
